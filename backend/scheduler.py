@@ -30,11 +30,13 @@ ALERT_INTERVAL_SEC = 30 * 60
 SCORE_CHANGE_ALERT = 15
 PEER_SNAPSHOT_WORKERS = 3
 STARTUP_DELAY_SEC = 120
+BRIEF_RETRY_SEC = 30 * 60
 
 STAGE_NAMES = {1: "Evre 1 (Taban)", 2: "Evre 2 (Yükseliş)", 3: "Evre 3 (Tepe)", 4: "Evre 4 (Düşüş)"}
 
 _state: dict[str, Any] = {"running": False, "last_alert_check": None, "last_peer_snapshot": None,
-                          "peer_progress": None, "errors": []}
+                          "peer_progress": None, "errors": [],
+                          "last_brief_attempt": None, "last_brief_result": None}
 _thread: threading.Thread | None = None
 _stop = threading.Event()
 
@@ -116,6 +118,22 @@ def _note_error(msg: str) -> None:
     _state["errors"] = (_state["errors"] + [msg])[-20:]
 
 
+def maybe_run_brief(runner: Callable[..., Any] | None = None, now: float | None = None) -> bool:
+    """Brifi en fazla BRIEF_RETRY_SEC'de bir dener (zaten varsa run_brief sessizce 'exists' doner). Asla atmaz."""
+    t = time.time() if now is None else now
+    last = _state.get("last_brief_attempt")
+    if last is not None and t - last < BRIEF_RETRY_SEC:
+        return False
+    _state["last_brief_attempt"] = t
+    try:
+        if runner is None:
+            from .brief.runner import run_brief as runner  # geç içe aktarma: döngüyü önler
+        _state["last_brief_result"] = runner()
+    except Exception as exc:
+        _note_error(f"brif: {exc}")
+    return True
+
+
 def start(load_watchlist, summarize, analyze) -> None:
     """Sunucu acilisinda cagrilir. HISSE_SCHEDULER=0 ise hicbir sey yapmaz."""
     global _thread
@@ -140,6 +158,7 @@ def start(load_watchlist, summarize, analyze) -> None:
                 if time.time() - last_alert >= ALERT_INTERVAL_SEC:
                     check_watchlist(load_watchlist, summarize)
                     last_alert = time.time()
+                maybe_run_brief()
             except Exception as exc:  # dongu asla olmesin
                 _note_error(f"zamanlayici: {exc}")
             _stop.wait(60)
