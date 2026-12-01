@@ -6,6 +6,7 @@ from datetime import datetime
 
 NA = "veri yok"
 DISCLAIMER = "Bu rapor yatırım tavsiyesi değildir."
+NO_EXPECTATIONS = "Beklenti verisi yok."
 
 
 def fmt_num(x: float | None, nd: int = 2) -> str:
@@ -116,6 +117,7 @@ def _macro(facts: dict, text: dict) -> str:
         body += f"<p>Makro veri notu: {_e(macro['error'])}</p>"
     if not rows and not macro.get("error"):
         body += f"<p>{NA}</p>"
+    body += f"<p>{NO_EXPECTATIONS}</p>"  # beklenti/konsensüs kaynağı yok
     return _section("Makro", body + _note(text, text["sections"].get("macro")))
 
 

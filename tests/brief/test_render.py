@@ -96,6 +96,17 @@ def test_ai_empty_section_has_no_note_and_kap_summary_escaped():
     assert h.count("AI yorumu") == 3  # market + hisse + KAP özeti
 
 
+def _section_html(h: str, title: str) -> str:
+    start = h.index(f"<section><h2>{title}</h2>")
+    return h[start:h.index("</section>", start)]
+
+
+def test_macro_always_says_no_expectations():
+    for facts in (sample_facts(), sample_facts(macro={"items": [], "error": "EVDS anahtarı tanımlı değil"}),
+                  sample_facts(macro={"items": [], "error": None})):
+        assert "<p>Beklenti verisi yok.</p>" in _section_html(render_html(facts, write_rules(facts)), "Makro")
+
+
 def test_missing_stock_and_news_related():
     f = sample_facts(stocks=[{"symbol": "ASELS.IS", "display": "ASELS", "missing": True}],
                      news={"company": [{"id": "news:a", "kind": "news", "symbols": [], "title": "H", "source": "S",
