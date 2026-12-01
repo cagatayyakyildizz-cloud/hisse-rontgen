@@ -217,7 +217,7 @@ def test_ai_success_shape_and_model():
     assert bt["sections"]["tomorrow"] == [] and bt["sections"]["market"] == VALID_FILLER[:1]
     assert list(bt["stocks"]) == ["THYAO.IS"]
     assert list(bt["kap_summaries"]) == ["kap:1"]
-    assert bt["notes"] == []
+    assert bt["notes"] == ["Doğrulanamayan 1 cümle çıkarıldı."]  # YOK.IS paragrafı çıkarılan sayılır
 
 
 def test_ai_model_from_settings():
@@ -232,6 +232,24 @@ def test_ai_falls_back_when_too_many_dropped():
         {"text": "Destek 123", "sources": ["stock:THYAO.IS"]},
         VALID_FILLER[0], VALID_FILLER[1]])))
     assert bt["writer"] == "rules" and "rakam denetimi" in bt["notes"][0]
+
+
+@pytest.mark.parametrize("payload", [
+    ai_payload(),                                                     # tüm bölümler boş
+    {"sections": {}},
+    {"sections": {}, "stocks": {"YOK.IS": [VALID_FILLER[2]]}},         # yalnızca bilinmeyen hisse anahtarı
+    {"sections": {}, "stocks": {"THYAO": [VALID_FILLER[2]], "AAPL": "metin"}},
+])
+def test_ai_empty_or_wrongly_keyed_response_falls_back(payload):
+    bt = write_ai(sample_facts(), SETTINGS_WITH_KEY, generate=_gen(payload))
+    assert bt["writer"] == "rules" and "boş/uyumsuz yanıt" in bt["notes"][0]
+
+
+def test_ai_unknown_stock_keys_count_toward_drop_ratio():
+    payload = ai_payload(overview=VALID_FILLER[:2])
+    payload["stocks"] = {"THYAO": [VALID_FILLER[2]]}  # ".IS" eksik: 1/3 > %30
+    bt = write_ai(sample_facts(), SETTINGS_WITH_KEY, generate=_gen(payload))
+    assert bt["writer"] == "rules" and "boş/uyumsuz yanıt" in bt["notes"][0]
 
 
 def test_ai_drops_unknown_and_empty_sources():

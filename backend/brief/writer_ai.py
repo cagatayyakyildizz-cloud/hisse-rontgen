@@ -203,6 +203,8 @@ def _parse_response(raw, stock_symbols: set[str], kap_ids: set[str]) -> dict:
     if not isinstance(stocks_in, dict):
         raise _InvalidResponse("stocks sözlük değil")
     stocks = {sym: _paras(v) for sym, v in stocks_in.items() if sym in stock_symbols}
+    # Bilinmeyen hisse anahtarları (ör. "THYAO" yerine "THYAO.IS") atılır ama çıkarılan sayılır.
+    unknown = sum(len(v) if isinstance(v, list) else 1 for sym, v in stocks_in.items() if sym not in stock_symbols)
 
     kap_in = data.get("kap_summaries", {})
     if not isinstance(kap_in, dict):
@@ -218,7 +220,7 @@ def _parse_response(raw, stock_symbols: set[str], kap_ids: set[str]) -> dict:
         if imp not in IMPORTANCE:
             raise _InvalidResponse("importance")
         kap[kid] = {"summary": v["summary"], "topic": v["topic"], "importance": imp}
-    return {"sections": sections, "stocks": stocks, "kap_summaries": kap}
+    return {"sections": sections, "stocks": stocks, "kap_summaries": kap, "unknown_stock_paras": unknown}
 
 
 # --- Kimlikler ve denetim -------------------------------------------------------------------------
@@ -296,7 +298,8 @@ def write_ai(facts: dict, settings: dict, generate: Callable[[str, str], str] | 
     valid_ids = _source_ids(facts)
     allowed = allowed_numbers(facts)
     by_item = item_numbers(model_facts)
-    total = dropped = 0
+    mismatched = parsed["unknown_stock_paras"]
+    total = dropped = mismatched
 
     def keep(paras: list[dict]) -> list[dict]:
         nonlocal total, dropped
@@ -320,8 +323,9 @@ def write_ai(facts: dict, settings: dict, generate: Callable[[str, str], str] | 
         else:
             dropped += 1
 
-    if total and dropped / total > MAX_DROP_RATIO:
-        return write_rules(facts, reason="rakam denetimi")
+    if total == 0 or dropped / total > MAX_DROP_RATIO:
+        # Boş ya da yanlış anahtarlı yanıt metinsiz bir "AI" brifi olarak yayımlanmaz.
+        return write_rules(facts, reason="rakam denetimi" if total and not mismatched else "boş/uyumsuz yanıt")
     notes = [f"Doğrulanamayan {dropped} cümle çıkarıldı."] if dropped else []
     return {"writer": "ai", "model": model, "notes": notes, "sections": sections, "stocks": stocks,
             "kap_summaries": kap_summaries}
