@@ -47,6 +47,7 @@
           <button type="button" class="tab-btn" id="tabWatchlist">
             İzleme Listesi <span class="badge-count" id="watchlistCount">0</span>
           </button>
+          <button type="button" class="tab-btn" id="tabBrief">Günlük Brif</button>
         </div>
         <button type="button" class="btn btn-ghost" id="toggleWatchBtn" title="İzleme listesine ekle/çıkar" disabled>
           ☆ İzle
@@ -647,6 +648,23 @@
             </thead>
             <tbody id="wlTableBody"></tbody>
           </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="briefView" class="hidden">
+      <div class="brief-layout">
+        <aside class="card brief-side no-print">
+          <div class="brief-actions">
+            <button type="button" class="btn btn-primary" id="briefRunBtn">Şimdi oluştur</button>
+            <button type="button" class="btn btn-ghost btn-sm hidden" id="briefForceBtn" title="En güncel brifi yeniden üretir">Yeniden oluştur</button>
+          </div>
+          <div id="briefStatus" class="muted brief-status" role="status"></div>
+          <ul id="briefList" class="brief-list"></ul>
+        </aside>
+        <div class="card brief-main">
+          <div id="briefEmpty" class="muted hidden"></div>
+          <div id="briefContent"></div>
         </div>
       </div>
     </section>

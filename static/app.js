@@ -99,6 +99,10 @@
     $("tabWatchlist").classList.toggle("active", isWl);
     $("flowView").classList.toggle("hidden", !isFlow);
     $("watchlistView").classList.toggle("hidden", !isWl);
+    const isBrief = view === "brief";
+    $("tabBrief").classList.toggle("active", isBrief);
+    $("briefView").classList.toggle("hidden", !isBrief);
+    if (!isBrief) stopBriefPolling();
     if (isAna) {
       $("welcomeView").classList.toggle("hidden", !!state.currentData);
       $("analysisView").classList.toggle("hidden", !state.currentData);
@@ -112,6 +116,8 @@
         scanWatchlist();
       } else if (isScan) {
         initScanner();
+      } else if (isBrief) {
+        enterBriefTab();
       }
     }
   }
@@ -677,6 +683,9 @@
     $("flowView").classList.add("hidden");
     $("watchlistView").classList.add("hidden");
     $("scanView").classList.add("hidden");
+    $("briefView").classList.add("hidden");
+    $("tabBrief").classList.remove("active");
+    stopBriefPolling();
     $("tabScan").classList.remove("active");
     $("analysisView").classList.remove("hidden");
     $("tabAnalysis").classList.add("active");
@@ -902,6 +911,181 @@
     } finally {
       setLoading(false);
     }
+  }
+
+  // --- Gunluk Brif ---
+  const BRIEF_POLL_MS = 5000;
+  const BRIEF_DAYS = ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"];
+  const briefState = { items: [], current: null, timer: null, running: false };
+
+  function briefDateLabel(iso) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
+    if (!m) return String(iso || "");
+    const wd = BRIEF_DAYS[new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])).getUTCDay()];
+    return `${m[3]}.${m[2]}.${m[1]} ${wd}`;
+  }
+  function briefBadge(item) {
+    if (item.status === "error") return ["Hata", "error"];
+    if (item.writer === "ai") return ["AI", "ai"];
+    return ["Kural", "rules"];
+  }
+  function setBriefStatus(text) {
+    $("briefStatus").textContent = text || "";
+  }
+  function briefResultText(r) {
+    if (!r) return "";
+    const err = (r.errors && r.errors.length) ? r.errors.join("; ") : "";
+    switch (r.status) {
+      case "ok": return "Brif hazır";
+      case "exists": return "Zaten var";
+      case "busy": return "Başka bir çalışma sürüyor";
+      case "no_target": return "Hedef işlem günü bulunamadı" + (err ? `: ${err}` : "");
+      default: return `Hata: ${err || "bilinmeyen hata"}`;
+    }
+  }
+  function updateBriefButtons() {
+    $("briefRunBtn").disabled = briefState.running;
+    const force = $("briefForceBtn");
+    const latest = briefState.items[0];
+    force.classList.toggle("hidden", !(latest && briefState.current === latest.date));
+    force.disabled = briefState.running;
+  }
+
+  async function loadBriefList() {
+    const list = $("briefList");
+    try {
+      const data = await fetchJson("/api/briefs");
+      briefState.items = data.items || [];
+    } catch (err) {
+      briefState.items = [];
+      setBriefStatus(err.message || String(err));
+    }
+    list.textContent = "";
+    for (const item of briefState.items) {
+      const li = document.createElement("li");
+      li.dataset.day = item.date;
+      li.className = "brief-row" + (item.date === briefState.current ? " active" : "");
+      const d = document.createElement("span");
+      d.className = "brief-row-date";
+      d.textContent = briefDateLabel(item.date);
+      const [label, kind] = briefBadge(item);
+      const b = document.createElement("span");
+      b.className = `brief-badge ${kind}`;
+      b.textContent = label;
+      li.append(d, b);
+      list.appendChild(li);
+    }
+    updateBriefButtons();
+    return briefState.items;
+  }
+
+  async function openBrief(day) {
+    const content = $("briefContent");
+    const empty = $("briefEmpty");
+    briefState.current = day;
+    document.querySelectorAll("#briefList .brief-row").forEach((li) =>
+      li.classList.toggle("active", li.dataset.day === day));
+    updateBriefButtons();
+    empty.classList.add("hidden");
+    try {
+      const data = await fetchJson(`/api/briefs/${encodeURIComponent(day)}`);
+      if (briefState.current !== day) return;
+      content.innerHTML = data.html || ""; // sunucu tarafında kaçırılmış (render.py)
+      if (data.status === "error" && data.errors && data.errors.length) {
+        const p = document.createElement("p");
+        p.className = "brief-error";
+        p.textContent = `Hata: ${data.errors.join("; ")}`;
+        content.prepend(p);
+      }
+    } catch (err) {
+      if (briefState.current !== day) return;
+      content.textContent = "";
+      empty.textContent = err.message || String(err);
+      empty.classList.remove("hidden");
+    }
+  }
+
+  async function enterBriefTab() {
+    const items = await loadBriefList();
+    if (items.length === 0) {
+      $("briefContent").textContent = "";
+      const empty = $("briefEmpty");
+      empty.textContent = "Henüz brif yok. Sağ üstteki \"Şimdi oluştur\" düğmesine basarak ilk brifi oluşturabilirsiniz.";
+      empty.classList.remove("hidden");
+    } else if (!briefState.current || !items.some((i) => i.date === briefState.current)) {
+      openBrief(items[0].date);
+    } else {
+      openBrief(briefState.current);
+    }
+    try {
+      const st = await fetchJson("/api/briefs/status");
+      if (st.running) {
+        briefState.running = true;
+        setBriefStatus("Brif hazırlanıyor…");
+        updateBriefButtons();
+        startBriefPolling();
+      }
+    } catch (_) { /* durum bilgisi zorunlu degil */ }
+  }
+
+  function stopBriefPolling() {
+    if (briefState.timer) {
+      clearTimeout(briefState.timer);
+      briefState.timer = null;
+    }
+  }
+  function startBriefPolling() {
+    stopBriefPolling();
+    briefState.timer = setTimeout(pollBriefStatus, BRIEF_POLL_MS);
+  }
+
+  async function pollBriefStatus() {
+    briefState.timer = null;
+    if ($("briefView").classList.contains("hidden")) return;
+    try {
+      const st = await fetchJson("/api/briefs/status");
+      if ($("briefView").classList.contains("hidden")) return;
+      if (st.running) {
+        startBriefPolling();
+        return;
+      }
+      briefState.running = false;
+      setBriefStatus(briefResultText(st.last_result));
+      const items = await loadBriefList();
+      if (items.length && (!briefState.current || (st.last_result && st.last_result.date))) {
+        openBrief((st.last_result && st.last_result.date) || items[0].date);
+      }
+    } catch (err) {
+      briefState.running = false;
+      setBriefStatus(err.message || String(err));
+      updateBriefButtons();
+    }
+  }
+
+  async function runBriefNow(force) {
+    if (briefState.running) return;
+    briefState.running = true;
+    setBriefStatus("Brif hazırlanıyor…");
+    updateBriefButtons();
+    try {
+      const r = await fetchJson(`/api/briefs/run?force=${force ? "true" : "false"}`, { method: "POST" });
+      if (r.started) {
+        startBriefPolling();
+        return;
+      }
+      if (r.reason === "busy") {
+        // baska bir calisma suruyor: bitene kadar durumu sor
+        setBriefStatus("Başka bir çalışma sürüyor");
+        startBriefPolling();
+        return;
+      }
+      briefState.running = false;
+      setBriefStatus(r.reason ? `Başlatılamadı: ${r.reason}` : "Başlatılamadı");
+    } catch (err) {
+      briefState.running = false;
+      setBriefStatus(`Hata: ${err.message || err}`);
+    }
+    updateBriefButtons();
   }
 
   // --- Watchlist ---
@@ -1317,6 +1501,22 @@
   $("tabFlow").addEventListener("click", () => switchView("flow"));
   $("tabWatchlist").addEventListener("click", () => switchView("watchlist"));
   $("tabScan").addEventListener("click", () => switchView("scan"));
+  $("tabBrief").addEventListener("click", () => switchView("brief"));
+  $("briefRunBtn").addEventListener("click", () => runBriefNow(false));
+  $("briefForceBtn").addEventListener("click", () => runBriefNow(true));
+  $("briefList").addEventListener("click", (e) => {
+    const li = e.target.closest("li[data-day]");
+    if (li) openBrief(li.dataset.day);
+  });
+  $("briefContent").addEventListener("click", (e) => {
+    const a = e.target.closest("a.brief-sym");
+    if (!a) return;
+    e.preventDefault();
+    const sym = a.dataset.symbol || "";
+    const bist = /\.IS$/i.test(sym);
+    switchView("analysis");
+    runAnalyze(sym.replace(/\.IS$/i, ""), bist ? "bist" : "auto");
+  });
   document.querySelectorAll("#scanMarketToggle .mini-btn").forEach((b) => {
     b.addEventListener("click", () => {
       state.scanMarket = b.dataset.mkt;
