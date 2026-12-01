@@ -9,10 +9,12 @@ _PRIORITY = {"new_financials": 0, "stage_change": 1, "price_cross_sma200_up": 2,
              "macd_cross_up": 3, "macd_cross_down": 3}
 _DEFAULT_PRIORITY = 4
 OVERVIEW_MAX = 5
+SECTOR_MAX = 2  # her yönde en çok kaç sektör adı yazılır
 
 
 def _num(v: float, decimals: int = 2) -> str:
-    s = f"{abs(v):,.{decimals}f}"
+    """Türkçe biçim; işaret korunur (-4,50)."""
+    s = f"{v:,.{decimals}f}"
     return s.replace(",", "X").replace(".", ",").replace("X", ".")
 
 
@@ -20,7 +22,7 @@ def _pct(v: float | None) -> str:
     if v is None:
         return "veri yok"
     sign = "+" if v > 0 else "-" if v < 0 else ""
-    return f"{sign}%{_num(v)}"
+    return f"{sign}%{_num(abs(v))}"
 
 
 def _date_tr(iso: str) -> str:
@@ -67,17 +69,21 @@ def _market(facts: dict) -> list[dict]:
     return out
 
 
+def _sector_para(label: str, qs: list[dict]) -> dict:
+    if not qs:
+        return _para(f"{label} sektör yok.", ["mkt:sectors"])
+    return _para(f"{label} sektörler: " + ", ".join(f"{q['name']} ({_pct(q['change_pct'])})" for q in qs) + ".",
+                 [f"mkt:{q['key']}" for q in qs])
+
+
 def _sectors(facts: dict) -> list[dict]:
+    """İşarete göre ayrılır: yükselen (>0) ve düşen (<0) listeleri çakışmaz; değişimsizler ikisine de girmez."""
     ok = sorted(_movers([q for q in facts.get("sectors") or [] if q.get("key")]), key=lambda q: -q["change_pct"])
     if not ok:
         return [_para("Sektör verisi yok.", ["mkt:sectors"])]
-    out = [_para("En güçlü sektörler: " + ", ".join(f"{q['name']} ({_pct(q['change_pct'])})" for q in ok[:2]) + ".",
-                 [f"mkt:{q['key']}" for q in ok[:2]])]
-    if len(ok) > 2:
-        weak = ok[::-1][:2]
-        out.append(_para("En zayıf sektörler: " + ", ".join(f"{q['name']} ({_pct(q['change_pct'])})" for q in weak) + ".",
-                         [f"mkt:{q['key']}" for q in weak]))
-    return out
+    up = [q for q in ok if q["change_pct"] > 0][:SECTOR_MAX]
+    down = [q for q in ok[::-1] if q["change_pct"] < 0][:SECTOR_MAX]
+    return [_sector_para("Yükselen", up), _sector_para("Düşen", down)]
 
 
 def _macro(facts: dict) -> list[dict]:

@@ -118,6 +118,35 @@ def test_rules_market_sectors_macro_kap():
     assert "2" in kn["text"] and "1" in kn["text"] and kn["sources"]
 
 
+def _sector(k, n, c):
+    return {"key": k, "name": n, "group": "sector", "change_pct": c, "missing": False}
+
+
+def test_rules_sectors_all_negative_are_not_called_strong():
+    f = empty_facts()
+    f["sectors"] = [_sector("XBANK", "BIST Bankacılık", -0.5), _sector("XUSIN", "BIST Sınai", -1.2)]
+    texts = [p["text"] for p in write_rules(f)["sections"]["sectors"]]
+    assert texts == ["Yükselen sektör yok.", "Düşen sektörler: BIST Sınai (-%1,20), BIST Bankacılık (-%0,50)."]
+
+
+def test_rules_sectors_split_by_sign_without_overlap():
+    f = empty_facts()
+    f["sectors"] = [_sector("XBANK", "BIST Bankacılık", 1.5), _sector("XUSIN", "BIST Sınai", -0.3)]
+    ps = write_rules(f)["sections"]["sectors"]
+    assert ps == [{"text": "Yükselen sektörler: BIST Bankacılık (+%1,50).", "sources": ["mkt:XBANK"]},
+                  {"text": "Düşen sektörler: BIST Sınai (-%0,30).", "sources": ["mkt:XUSIN"]}]
+    f["sectors"] = [_sector("XBANK", "BIST Bankacılık", 1.5), _sector("XUSIN", "BIST Sınai", 0.4)]
+    texts = [p["text"] for p in write_rules(f)["sections"]["sectors"]]
+    assert texts == ["Yükselen sektörler: BIST Bankacılık (+%1,50), BIST Sınai (+%0,40).", "Düşen sektör yok."]
+
+
+def test_rules_macro_keeps_negative_sign():
+    f = empty_facts()
+    f["macro"] = {"items": [{"key": "CARI", "name": "Cari denge", "value": -4.5, "as_of": "2026-10-01"}],
+                  "error": None}
+    assert write_rules(f)["sections"]["macro"][0]["text"] == "Cari denge: -4,50 (01.10.2026)."
+
+
 def test_rules_macro_error_and_no_score_words():
     f = empty_facts()
     f["macro"] = {"items": [], "error": "EVDS anahtarı tanımlı değil"}
