@@ -41,14 +41,15 @@ TEXT_NUMBER_KEYS = {"name", "text", "stage_label", "tms29_note"}
 _INDEX_NAME = re.compile(r"\b(?:BIST\s?(?:30|50|100)|S&P\s?500|FTSE\s?100|Nasdaq\s?100|Nikkei\s?225"
                          r"|XU(?:030|050|100))(?![.,]?\d)", re.IGNORECASE)
 _DATE = re.compile(r"\b\d{1,2}[./]\d{1,2}[./]\d{4}\b|\b\d{4}-\d{2}-\d{2}\b")
-# Harfe bitişik sayılar varsayılan olarak denetlenir ("999TL", "USD999", "5bn"). Yalnızca bilinen
-# gösterge/endeks belirteçleri (EMA20, XU100) ve çeyrek biçimi (3Ç26) atlanır.
-_INDICATOR_TOKEN = re.compile(r"(?<!\w)(?:EMA|SMA|RSI|MACD|ATR|ADX|ROC|OBV|AVWAP|VWAP|BIST|XU)\d+(?![.,]?\d|\w)",
+# Harfe bitişik sayılar varsayılan olarak denetlenir ("999TL", "USD999", "BIST100000"). Yalnızca
+# 1-3 haneli periyotlu gösterge belirteçleri (EMA20, SMA200) ve çeyrek biçimi (3Ç26) atlanır;
+# endeks çiftleri (BIST100, XU030) _INDEX_NAME ile önceden çıkarılır.
+_INDICATOR_TOKEN = re.compile(r"(?<!\w)(?:EMA|SMA|RSI|MACD|ATR|ADX|ROC|OBV|AVWAP|VWAP)\d{1,3}(?![.,]?\d|\w)",
                               re.IGNORECASE)
-_QUARTER = re.compile(r"\b\d[ÇçQq]\d{2}\b")
+_QUARTER = re.compile(r"\b[1-4][ÇçQq]\d{2}\b")
 _NUMBER = re.compile(r"(?:(?<![\w.,])([-−+]))?(%?)(\d(?:[\d.,]*\d)?)")
-# Yıl yalnızca açık yıl bağlamıyla atlanır: "2026'da", "2026’de", "2026 yılında".
-_YEAR_CONTEXT = re.compile(r"['’]|\s?yıl(?:ı|ında|ına|ından|ının|ın)?(?!\w)", re.IGNORECASE)
+# Yıl yalnızca ardından "yıl…" sözcüğü gelirse atlanır ("2026 yılında"); "2050'ye" denetlenir.
+_YEAR_CONTEXT = re.compile(r"\s?yıl(?:ı|ın|ında|ına|ından|ının)?(?!\w)", re.IGNORECASE)
 _NUMBER_FORMATS = (
     (re.compile(r"\d+"), lambda s: s),
     (re.compile(r"\d+,\d+"), lambda s: s.replace(",", ".")),                         # 1,25
