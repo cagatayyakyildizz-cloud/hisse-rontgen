@@ -63,6 +63,7 @@ def test_worker_resets_running_on_exception(monkeypatch):
 
 def test_maybe_run_brief_throttles(monkeypatch):
     monkeypatch.setitem(scheduler._state, "last_brief_attempt", None)
+    monkeypatch.setitem(scheduler._state, "brief_fails", 0)
     calls = []
     runner = lambda: calls.append(1) or {"status": "ok"}
     assert scheduler.maybe_run_brief(runner, now=1000.0) is True
@@ -71,8 +72,33 @@ def test_maybe_run_brief_throttles(monkeypatch):
     assert len(calls) == 2 and scheduler._state["last_brief_result"] == {"status": "ok"}
 
 
+def test_maybe_run_brief_backs_off_after_errors(monkeypatch):
+    monkeypatch.setitem(scheduler._state, "last_brief_attempt", None)
+    monkeypatch.setitem(scheduler._state, "brief_fails", 0)
+    results = iter([{"status": "error"}, {"status": "error"}, {"status": "error"}, {"status": "error"},
+                    {"status": "error"}, {"status": "busy"}, {"status": "ok"}])
+    calls = []
+    runner = lambda: calls.append(1) or next(results)
+    retry, cap = scheduler.BRIEF_RETRY_SEC, scheduler.BRIEF_BACKOFF_MAX_SEC
+    assert cap == 6 * 60 * 60
+    t = 0.0
+    assert scheduler.maybe_run_brief(runner, now=t) is True          # 1. hata -> 2x bekle
+    for wait in (retry * 2, retry * 4, retry * 8, cap):               # 2.-5. hata: 2**n, 6 saatle sinirli
+        assert scheduler.maybe_run_brief(runner, now=t + wait - 1) is False
+        t += wait
+        assert scheduler.maybe_run_brief(runner, now=t) is True
+    assert scheduler._state["brief_fails"] == 5
+    assert scheduler.maybe_run_brief(runner, now=t + cap - 1) is False
+    t += cap
+    assert scheduler.maybe_run_brief(runner, now=t) is True          # busy -> sayac sifirlanir
+    assert scheduler._state["brief_fails"] == 0
+    assert scheduler.maybe_run_brief(runner, now=t + retry) is True  # normal aralik geri geldi
+    assert len(calls) == 7 and scheduler._state["brief_fails"] == 0
+
+
 def test_maybe_run_brief_never_raises(monkeypatch):
     monkeypatch.setitem(scheduler._state, "last_brief_attempt", None)
+    monkeypatch.setitem(scheduler._state, "brief_fails", 0)
     def boom():
         raise RuntimeError("patladi")
     assert scheduler.maybe_run_brief(boom, now=5.0) is True
