@@ -125,6 +125,7 @@ def build_facts(d: date, watchlist: list[dict], settings: dict, deps: Deps,
         macro = {"items": [], "error": _err("EVDS", exc)}
     if macro.get("error"):
         missing.append(str(macro["error"]))
+        errors.append(str(macro["error"]))
 
     # Hisseler (izleme listesi sırasıyla)
     stocks: list[dict] = []
