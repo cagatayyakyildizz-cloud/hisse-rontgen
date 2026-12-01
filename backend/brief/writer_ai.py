@@ -31,12 +31,31 @@ GENERIC_SOURCE_IDS = ("mkt:market", "mkt:sectors", "macro:error", "kap:none", "s
 CALENDAR_SOURCE_IDS = ("cal:earnings", "cal:ppk")
 IMPORTANCE = {"düşük", "orta", "yüksek"}
 MODEL_ITEM_KEYS = ("id", "title", "source", "published", "subject", "symbols")
-# Bu anahtarlardaki metinlerde geçen sayılar da girdidir (ör. "500 milyon TL ihraç").
-TEXT_NUMBER_KEYS = {"name", "title", "subject", "text", "summary_untrusted", "stage_label", "tms29_note"}
+TITLE_MAX = 200
+# Güvenilir (bizim/veri sağlayıcının ürettiği) metinler: sayıları genel izinli kümeye girer.
+# KAP/haber metinleri (title, subject, untrusted) buraya girmez; onların sayıları yalnızca o öğeyi
+# kaynak gösteren paragraflarda geçerlidir (item_numbers).
+TEXT_NUMBER_KEYS = {"name", "text", "stage_label", "tms29_note"}
 
-_INDEX_NAME = re.compile(r"\b(?:BIST|S&P|FTSE|Nasdaq|NASDAQ|Nikkei|XU)\s?\d+", re.IGNORECASE)
+# Endeks adlarındaki sayılar: yalnızca bilinen tam çiftler.
+_INDEX_NAME = re.compile(r"\b(?:BIST\s?(?:30|50|100)|S&P\s?500|FTSE\s?100|Nasdaq\s?100|Nikkei\s?225"
+                         r"|XU(?:030|050|100))(?!\d)", re.IGNORECASE)
 _DATE = re.compile(r"\b\d{1,2}[./]\d{1,2}[./]\d{4}\b|\b\d{4}-\d{2}-\d{2}\b")
-_NUMBER = re.compile(r"(?<!\w)([-−+]?)%?(\d(?:[\d.,]*\d)?)(?!\w)")
+# Bitişik birim ekleri ("999TL", "5milyar", "1,8x") sayıyı denetimden kaçırmaz.
+_ATTACHED_UNIT = r"(?i:TL|bin|milyon|milyar|mn|mlr|x)"
+_NUMBER = re.compile(r"(?<!\w)([-−+]?)(%?)(\d(?:[\d.,]*\d)?)(?=" + _ATTACHED_UNIT + r"|(?!\w))")
+# Bu birimlerle/öneklerle yazılan 4 haneli sayı yıl sayılmaz ("Hedef 2000 TL", "%1950").
+_YEAR_UNIT_AFTER = re.compile(r"\s*(?:TL|₺|\$|puan|lot|bin|milyon|milyar|mn|mlr|x)", re.IGNORECASE)
+_NUMBER_FORMATS = (
+    (re.compile(r"\d+"), lambda s: s),
+    (re.compile(r"\d+,\d+"), lambda s: s.replace(",", ".")),                         # 1,25
+    (re.compile(r"\d{1,3}(?:\.\d{3})+"), lambda s: s.replace(".", "")),              # 1.234 (binlik)
+    (re.compile(r"\d{1,3}(?:\.\d{3})+,\d+"), lambda s: s.replace(".", "").replace(",", ".")),  # 1.234,5
+    (re.compile(r"\d+\.\d+"), lambda s: s),                                          # 71.53
+    (re.compile(r"\d{1,3}(?:,\d{3})+(?:\.\d+)?"), lambda s: s.replace(",", "")),     # 1,234,567.5
+)
+# Bozuk sayı belirteci: hiçbir izinli değerle eşleşmez (denetim kapalı yönde başarısız olur).
+MALFORMED = float("nan")
 
 
 class _InvalidResponse(ValueError):
@@ -45,13 +64,19 @@ class _InvalidResponse(ValueError):
 
 # --- Model girdisi --------------------------------------------------------------------------------
 
+def _clean(text, limit: int) -> str:
+    return str(text or "").replace("<", "").replace(">", "")[:limit]
+
+
 def _fence(text: str) -> str:
-    inner = (text or "")[:UNTRUSTED_MAX].replace("<<<", "").replace(">>>", "")
-    return "<<<HABER\n" + inner + "\nHABER>>>"
+    return "<<<HABER\n" + _clean(text, UNTRUSTED_MAX) + "\nHABER>>>"
 
 
 def _model_item(item: dict) -> dict:
     out = {k: item.get(k) for k in MODEL_ITEM_KEYS}
+    for k in ("title", "subject"):
+        if out[k] is not None:
+            out[k] = _clean(out[k], TITLE_MAX)
     out["untrusted"] = _fence(item.get("summary_untrusted") or "")
     return out
 
@@ -64,50 +89,47 @@ def facts_for_model(facts: dict) -> dict:
     return m
 
 
+def item_numbers(model_facts: dict) -> dict[str, list[float]]:
+    """KAP/haber öğesi kimliği -> modelin gördüğü (kısaltılmış) metindeki sayılar."""
+    news = model_facts.get("news") or {}
+    out: dict[str, list[float]] = {}
+    for it in (model_facts.get("kap") or []) + (news.get("company") or []) + (news.get("general") or []):
+        if it.get("id"):
+            text = " ".join(str(it.get(k) or "") for k in ("title", "subject", "untrusted"))
+            out[it["id"]] = [v for v in numbers_in(text) if math.isfinite(v)]
+    return out
+
+
 def load_prompt() -> str:
     return PROMPT_PATH.read_text(encoding="utf-8")
 
 
 # --- Rakam denetimi -------------------------------------------------------------------------------
 
-def _parse_number(s: str) -> list[float]:
+def _parse_number(s: str) -> float:
     """Türkçe (1.234,5) ve noktalı (71.53) biçimler; belirsiz 1.234 Türkçe binlik sayılır."""
-    if "," in s and "." in s:
-        if s.rfind(",") > s.rfind("."):
-            s = s.replace(".", "").replace(",", ".")
-        else:
-            s = s.replace(",", "")
-    elif "," in s:
-        parts = s.split(",")
-        if len(parts) == 2:
-            s = s.replace(",", ".")
-        elif all(len(p) == 3 for p in parts[1:]) and len(parts[0]) <= 3:
-            s = s.replace(",", "")
-        else:
-            return [float(p) for p in parts if p]
-    elif "." in s:
-        parts = s.split(".")
-        if len(parts[0]) <= 3 and all(len(p) == 3 for p in parts[1:]):
-            s = s.replace(".", "")
-        elif len(parts) != 2:
-            return [float(p) for p in parts if p]
-    try:
-        return [float(s)]
-    except ValueError:
-        return []
+    for pattern, norm in _NUMBER_FORMATS:
+        if pattern.fullmatch(s):
+            return float(norm(s))
+    return MALFORMED
+
+
+def _is_year(m: re.Match, text: str) -> bool:
+    body = m.group(3)
+    if not (re.fullmatch(r"\d{4}", body) and 1900 <= int(body) <= 2100) or m.group(2):
+        return False
+    before = text[m.start() - 1] if m.start() else ""
+    return before not in ("$", "₺") and not _YEAR_UNIT_AFTER.match(text, m.end())
 
 
 def numbers_in(text: str) -> list[float]:
     text = _DATE.sub(" ", _INDEX_NAME.sub(" ", text or ""))
     out: list[float] = []
     for m in _NUMBER.finditer(text):
-        sign, body = m.group(1), m.group(2)
-        if re.fullmatch(r"\d{4}", body) and 1900 <= int(body) <= 2100:
-            continue  # yıl
-        vals = _parse_number(body)
-        if sign in ("-", "−") and len(vals) == 1:
-            vals = [-vals[0]]
-        out.extend(vals)
+        if _is_year(m, text):
+            continue
+        val = _parse_number(m.group(3))
+        out.append(-val if m.group(1) in ("-", "−") else val)
     return out
 
 
@@ -119,7 +141,7 @@ def _walk(obj, key: str | None, out: list[float]) -> None:
             out.append(float(obj))
     elif isinstance(obj, str):
         if key in TEXT_NUMBER_KEYS:
-            out.extend(numbers_in(obj))
+            out.extend(v for v in numbers_in(obj) if math.isfinite(v))
     elif isinstance(obj, dict):
         for k, v in obj.items():
             _walk(v, k, out)
@@ -209,9 +231,12 @@ def _source_ids(facts: dict) -> set[str]:
     return ids
 
 
-def _para_ok(p: dict, valid_ids: set[str], allowed: list[float]) -> bool:
-    return (bool(p["text"].strip()) and bool(p["sources"]) and all(s in valid_ids for s in p["sources"])
-            and verify_paragraph(p["text"], allowed))
+def _para_ok(p: dict, valid_ids: set[str], allowed: list[float], by_item: dict[str, list[float]]) -> bool:
+    if not (p["text"].strip() and p["sources"] and all(s in valid_ids for s in p["sources"])):
+        return False
+    # Haber/KAP sayıları yalnızca o öğeyi kaynak gösteren paragrafta geçerlidir.
+    extra = [v for s in p["sources"] for v in by_item.get(s, [])]
+    return verify_paragraph(p["text"], allowed + extra)
 
 
 # --- Gemini istemcisi -----------------------------------------------------------------------------
@@ -243,7 +268,12 @@ def write_ai(facts: dict, settings: dict, generate: Callable[[str, str], str] | 
     stock_symbols = {s["symbol"] for s in facts.get("stocks") or [] if s.get("symbol")}
     kap_ids = {k["id"] for k in facts.get("kap") or [] if k.get("id")}
     system_prompt = load_prompt()
-    user_json = json.dumps(facts_for_model(facts), ensure_ascii=False)
+    try:
+        model_facts = facts_for_model(facts)
+        user_json = json.dumps(model_facts, ensure_ascii=False)
+    except Exception as exc:  # JSON'a çevrilemeyen olgu: brif yine üretilir
+        log.warning("Olgu paketi modele hazirlanamadi: %s", type(exc).__name__)
+        return write_rules(facts, reason=type(exc).__name__)
 
     parsed, reason = None, None
     for attempt in range(1, MAX_ATTEMPTS + 1):
@@ -261,6 +291,7 @@ def write_ai(facts: dict, settings: dict, generate: Callable[[str, str], str] | 
 
     valid_ids = _source_ids(facts)
     allowed = allowed_numbers(facts)
+    by_item = item_numbers(model_facts)
     total = dropped = 0
 
     def keep(paras: list[dict]) -> list[dict]:
@@ -268,7 +299,7 @@ def write_ai(facts: dict, settings: dict, generate: Callable[[str, str], str] | 
         out = []
         for p in paras:
             total += 1
-            if _para_ok(p, valid_ids, allowed):
+            if _para_ok(p, valid_ids, allowed, by_item):
                 out.append(p)
             else:
                 dropped += 1
@@ -279,7 +310,8 @@ def write_ai(facts: dict, settings: dict, generate: Callable[[str, str], str] | 
     kap_summaries = {}
     for kid, s in parsed["kap_summaries"].items():
         total += 1
-        if s["summary"].strip() and verify_paragraph(s["summary"] + " " + s["topic"], allowed):
+        if s["summary"].strip() and verify_paragraph(s["summary"] + " " + s["topic"],
+                                                   allowed + by_item.get(kid, [])):
             kap_summaries[kid] = s
         else:
             dropped += 1
