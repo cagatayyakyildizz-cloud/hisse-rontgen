@@ -1,0 +1,100 @@
+from datetime import datetime
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+import requests
+
+from backend.brief.sources.news import (
+    GENERAL_FEEDS,
+    company_query_url,
+    fetch_news,
+    group_duplicates,
+    in_window,
+    normalize_url,
+    parse_feed,
+    title_key,
+)
+
+IST = ZoneInfo("Europe/Istanbul")
+FIXTURE = Path(__file__).parent / "fixtures" / "google_news_thyao.xml"
+START = datetime(2026, 11, 30, 18, 30, tzinfo=IST)
+END = datetime(2026, 12, 1, 18, 30, tzinfo=IST)
+STOCK = {"symbol": "THYAO.IS", "display": "THYAO", "name": "Türk Hava Yolları A.Ş.", "is_bist": True}
+
+
+def _items():
+    return parse_feed(FIXTURE.read_bytes(), "Google News", ["THYAO.IS"])
+
+
+def test_parse_and_window_fixture():
+    items = _items()
+    kept = in_window(items, START, END)
+    assert len(items) == 3 and len(kept) == 2
+
+
+def test_parse_fields():
+    first = _items()[0]
+    assert first["kind"] == "news" and first["id"].startswith("news:") and len(first["id"]) == 15
+    assert first["source"] == "Bloomberg HT"
+    assert first["published"] == "2026-12-01T09:00:00+03:00"
+    assert "<" not in first["summary_untrusted"] and len(first["summary_untrusted"]) <= 500
+    assert first["symbols"] == ["THYAO.IS"] and first["related_sources"] == []
+
+
+def test_duplicates_grouped_keep_earliest():
+    g = group_duplicates(in_window(_items(), START, END))
+    assert len(g) == 1 and g[0]["related_sources"] == ["Ekonomim"]
+    assert g[0]["source"] == "Bloomberg HT"
+
+
+def test_group_merges_symbols():
+    a = {"title": "Aselsan sözleşme imzaladı", "source": "A", "published": "2026-12-01T09:00:00+03:00", "symbols": ["ASELS.IS"], "related_sources": []}
+    b = {"title": "Aselsan sözleşme imzaladı - B", "source": "B", "published": "2026-12-01T10:00:00+03:00", "symbols": ["THYAO.IS"], "related_sources": []}
+    g = group_duplicates([b, a])
+    assert len(g) == 1 and g[0]["source"] == "A" and sorted(g[0]["symbols"]) == ["ASELS.IS", "THYAO.IS"]
+
+
+def test_title_key_normalizes_turkish_and_site_suffix():
+    assert title_key("THY'den Yeni Uçak Siparişi - Bloomberg HT") == title_key("thy den yeni ucak siparisi")
+    assert title_key("İĞNE Çöp Şu Ünlü Ö ı") == "igne cop su unlu o i"
+
+
+def test_normalize_url():
+    assert normalize_url("HTTPS://Example.COM/a?utm_source=x&id=2#frag") == "https://example.com/a?id=2"
+
+
+def test_company_query_url():
+    u = company_query_url("THYAO", "Türk Hava Yolları A.Ş.", True)
+    assert u.startswith("https://news.google.com/rss/search?q=")
+    assert "hl=tr&gl=TR&ceid=TR:tr" in u
+    assert "%22THYAO%22+OR+%22T%C3%BCrk+Hava+Yollar%C4%B1%22" in u
+    us = company_query_url("AAPL", "Apple Inc.", False)
+    assert "hl=en-US&gl=US&ceid=US:en" in us and "%22Apple%22" in us and "Inc" not in us
+
+
+def test_general_feeds_declared():
+    assert 3 <= len(GENERAL_FEEDS) <= 5 and all(u.startswith("https://") for _, u in GENERAL_FEEDS)
+
+
+def test_feed_error_reported_not_raised():
+    def bad_get(*a, **k):
+        raise requests.Timeout("t")
+    out, errs = fetch_news([STOCK], START, END, get=bad_get)
+    assert out == {"company": [], "general": []} and errs
+    assert all(len(e) < 80 and "Timeout" in e for e in errs)
+
+
+def test_fetch_news_with_fake_get():
+    class Resp:
+        status_code = 200
+        content = FIXTURE.read_bytes()
+        def raise_for_status(self):
+            pass
+    calls = []
+    def fake_get(url, timeout=None, headers=None):
+        calls.append(url)
+        return Resp()
+    out, errs = fetch_news([STOCK], START, END, get=fake_get)
+    assert errs == [] and len(out["company"]) == 1
+    assert out["company"][0]["symbols"] == ["THYAO.IS"]
+    assert len(calls) == 1 + len(GENERAL_FEEDS)

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>"THYAO" OR "Türk Hava Yolları" - Google Haberler</title>
+    <link>https://news.google.com/</link>
+    <description>Google Haberler</description>
+    <item>
+      <title>THY'den Yeni Uçak Siparişi - Bloomberg HT</title>
+      <link>https://news.google.com/rss/articles/AAA111?oc=5</link>
+      <pubDate>Tue, 01 Dec 2026 06:00:00 GMT</pubDate>
+      <description>&lt;a href="https://example.com/a"&gt;THY'den Yeni Uçak Siparişi&lt;/a&gt;&amp;nbsp;&lt;font color="#6f6f6f"&gt;Bloomberg HT&lt;/font&gt;</description>
+      <source url="https://www.bloomberght.com">Bloomberg HT</source>
+    </item>
+    <item>
+      <title>Türk Hava Yolları 2019 yılı bilançosunu açıkladı - Dünya</title>
+      <link>https://news.google.com/rss/articles/BBB222?oc=5</link>
+      <pubDate>Mon, 01 Jan 2024 09:00:00 GMT</pubDate>
+      <description>Eski haber.</description>
+      <source url="https://www.dunya.com">Dünya</source>
+    </item>
+    <item>
+      <title>THY den yeni uçak siparişi - Ekonomim</title>
+      <link>https://news.google.com/rss/articles/CCC333?oc=5&amp;utm_source=x</link>
+      <pubDate>Tue, 01 Dec 2026 08:30:00 GMT</pubDate>
+      <description>Aynı olayın başka sitedeki kopyası.</description>
+      <source url="https://www.ekonomim.com">Ekonomim</source>
+    </item>
+  </channel>
+</rss>
