@@ -790,3 +790,43 @@ html, body {
   .data-table th { background: #f3f4f6 !important; color: #111827 !important; }
   .data-table td, .data-table th { border-color: #d1d5db !important; padding: 6px; }
 }
+
+/* --- Gunluk Brif --- */
+.brief-layout { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 800px) { .brief-layout { grid-template-columns: 1fr; } }
+.brief-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.brief-status { margin: 10px 0; min-height: 18px; font-size: 13px; }
+.brief-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.brief-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 8px; border: 1px solid transparent; cursor: pointer; font-size: 13px; }
+.brief-row:hover { background: var(--surface-2); }
+.brief-row.active { background: var(--blue-bg); border-color: var(--accent); }
+.brief-badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+.brief-badge.ai { background: var(--blue-bg); color: var(--accent); }
+.brief-badge.rules { background: var(--amber-bg); color: var(--amber); }
+.brief-badge.error { background: var(--red-bg); color: var(--red); }
+.brief-error { color: var(--red); font-weight: 600; }
+article.brief { font-size: 14px; line-height: 1.55; }
+article.brief h1 { font-size: 20px; margin: 0 0 12px; }
+article.brief h2 { font-size: 16px; margin: 22px 0 8px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+article.brief h3 { font-size: 14px; margin: 14px 0 6px; }
+article.brief h4 { font-size: 13px; margin: 10px 0 4px; color: var(--muted); }
+article.brief a { color: var(--accent); }
+article.brief a.brief-sym { font-weight: 600; text-decoration: none; }
+article.brief a.brief-sym:hover { text-decoration: underline; }
+article.brief table { border-collapse: collapse; width: 100%; font-size: 12.5px; margin: 6px 0 10px; }
+article.brief th, article.brief td { padding: 4px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+article.brief th { color: var(--muted); font-weight: 600; }
+article.brief .stock { margin-bottom: 14px; }
+article.brief .warn { color: var(--amber); }
+article.brief footer { margin-top: 22px; padding-top: 10px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+.ai-note { border-left: 3px solid var(--accent); background: var(--blue-bg); padding: 8px 12px; margin: 8px 0; border-radius: 0 8px 8px 0; }
+.ai-note p { margin: 4px 0; }
+@media print {
+  #briefView .brief-layout { display: block; }
+  #briefView .brief-main { border: none !important; box-shadow: none !important; background: #fff !important; color: #111827 !important; }
+  article.brief, article.brief a, article.brief h1, article.brief h2, article.brief h3 { color: #111827 !important; }
+  article.brief th, article.brief footer, article.brief h4 { color: #4b5563 !important; }
+  article.brief th, article.brief td, article.brief h2, article.brief footer { border-color: #d1d5db !important; }
+  .ai-note { background: #f3f4f6 !important; border-left-color: #6b7280 !important; }
+  article.brief section, article.brief .stock { break-inside: avoid; }
+}

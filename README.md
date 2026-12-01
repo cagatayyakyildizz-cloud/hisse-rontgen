@@ -84,6 +84,41 @@ Ardından tarayıcıda `http://127.0.0.1:8765` adresini aç.
 
 ---
 
+## Günlük Brif
+
+Her iş günü kapanıştan sonra **puansız bir gün sonu raporu** üretir: piyasa ve sektör özeti, makro veriler, izleme listesindeki hisselerin gün içi durumu, KAP bildirimleri ve haberler, yarın dikkat edilecekler. Rapor yerel veritabanına kaydedilir ve arayüzdeki **Günlük Brif** sekmesinde okunur. Brifte puan/skor yoktur; yapay zekâ al/sat tavsiyesi vermez.
+
+**Kurulum**
+1. `pip install -r requirements.txt`
+2. (İsteğe bağlı) `.env.example` dosyasını `.env` olarak kopyalayıp anahtarları doldurun: `GEMINI_API_KEY` ([Google AI Studio](https://aistudio.google.com), ücretsiz katman), `EVDS_API_KEY` (EVDS 3 "Benim Sayfam"), `BRIEF_TIME` (varsayılan `18:30`). `.env` git'e eklenmez. Anahtar yoksa brif yapay zekâsız, kural tabanlı üretilir.
+
+**Elle çalıştırma**
+```bash
+python -m backend.brief.runner                    # bugünün brifi
+python -m backend.brief.runner --date 2026-12-01  # belirli gün
+python -m backend.brief.runner --force            # varsa yeniden üret
+```
+Çıktı tek satır JSON'dur; durum `ok`, `exists` veya `no_target` ise çıkış kodu 0, aksi halde 1'dir.
+
+**Zamanlanmış görev (Windows, yönetici yetkisi gerekmez)**
+```powershell
+powershell -ExecutionPolicy Bypass -File tools\brif_gorevi_kur.ps1            # kur (saat: .env BRIEF_TIME ya da 18:30)
+powershell -ExecutionPolicy Bypass -File tools\brif_gorevi_kur.ps1 -Saat 19:00 # saati elle ver
+powershell -ExecutionPolicy Bypass -File tools\brif_gorevi_kur.ps1 -Kaldir     # görevi sil
+```
+Görev `HisseRontgen-GunlukBrif` adıyla Pazartesi–Cuma belirlenen saatte ve oturum açıldıktan 5 dakika sonra çalışır. **Bilgisayar kapalıysa** görev, bilgisayar açıldığında kaçırılan çalıştırmayı yakalar. Çıktı `.cache\brif_gorevi.log` dosyasına yazılır.
+
+**Veri kaynakları ve sınırlar**
+- **Fiyatlar:** yfinance (Yahoo); gecikmeli olabilir ve resmî veri değildir.
+- **KAP:** resmî olmayan, site uç noktalarından alınır. Ev ağından çalışır; bulut/sunucu IP'lerinden engellenebilir.
+- **Haberler:** Google News / RSS.
+- **Makro (TCMB EVDS):** şu an yalnızca USD/TRY serisi. Beklenti verisi yoktur ("beklenti verisi yok" yazılır). PPK 2027 takvimi henüz eklenmedi.
+- **Gemini ücretsiz katman:** limitler değişebilir ve gönderilen veri Google tarafından kullanılabilir (ürün iyileştirme). Gemini kullanılamazsa kural tabanlı rapor üretilir. Haber/KAP metinleri güvenilmeyen veri olarak, kısaltılıp sınırlayıcılar içinde gönderilir.
+
+> Bu rapor yatırım tavsiyesi değildir.
+
+---
+
 ## Testler
 
 Testler ağ erişimi gerektirmez (Yahoo'ya istek atılmaz) ve her `push`'ta GitHub Actions'ta otomatik çalışır.

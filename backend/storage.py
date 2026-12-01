@@ -58,6 +58,14 @@ CREATE TABLE IF NOT EXISTS alerts (
     kind TEXT NOT NULL, message TEXT NOT NULL, seen INTEGER NOT NULL DEFAULT 0,
     dedupe_key TEXT UNIQUE
 );
+CREATE TABLE IF NOT EXISTS briefs (
+    date TEXT PRIMARY KEY, status TEXT NOT NULL, generated_at TEXT NOT NULL, writer TEXT, model TEXT,
+    html TEXT NOT NULL, facts_json TEXT NOT NULL, errors_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS brief_seen_items (
+    kind TEXT NOT NULL, item_key TEXT NOT NULL, first_seen_date TEXT NOT NULL,
+    PRIMARY KEY (kind, item_key)
+);
 """
 
 
@@ -223,3 +231,62 @@ def list_alerts(limit: int = 50, unseen_only: bool = False) -> list[dict[str, An
 
 def mark_alerts_seen() -> int:
     return _run(lambda c: c.execute("UPDATE alerts SET seen=1 WHERE seen=0").rowcount)
+
+
+# ---------------------------------------------------------------- gunluk brif
+
+def save_brief(date: str, status: str, writer: str | None, model: str | None, html: str,
+               facts: dict[str, Any], errors: list[str]) -> None:
+    """Ayni tarihli brif varsa uzerine yazar; generated_at simdi."""
+    now = dt.datetime.now().isoformat(timespec="seconds")
+    facts_json = json.dumps(facts, ensure_ascii=False, default=str)
+    errors_json = json.dumps(errors, ensure_ascii=False, default=str)
+    _run(lambda c: c.execute("INSERT OR REPLACE INTO briefs VALUES (?,?,?,?,?,?,?,?)",
+                             (date, status, now, writer, model, html, facts_json, errors_json)))
+
+
+def _brief_row(r: sqlite3.Row | None) -> dict[str, Any] | None:
+    if r is None:
+        return None
+    out = {k: r[k] for k in ("date", "status", "generated_at", "writer", "model", "html")}
+    out["facts"] = json.loads(r["facts_json"])
+    out["errors"] = json.loads(r["errors_json"])
+    return out
+
+
+def get_brief(date: str) -> dict[str, Any] | None:
+    return _brief_row(_run(lambda c: c.execute("SELECT * FROM briefs WHERE date=?", (date,)).fetchone()))
+
+
+def list_briefs(limit: int = 60) -> list[dict[str, Any]]:
+    sql = "SELECT date, status, writer, model, generated_at FROM briefs ORDER BY date DESC LIMIT ?"
+    return [dict(r) for r in _run(lambda c: c.execute(sql, (limit,)).fetchall())]
+
+
+def latest_brief_before(date: str) -> dict[str, Any] | None:
+    """status 'ok' olan, date'ten once en yeni brif."""
+    sql = "SELECT * FROM briefs WHERE status='ok' AND date<? ORDER BY date DESC LIMIT 1"
+    return _brief_row(_run(lambda c: c.execute(sql, (date,)).fetchone()))
+
+
+def mark_seen(kind: str, keys: list[str], date: str) -> None:
+    """Ilk goruldugu gunu korur (INSERT OR IGNORE)."""
+    _run(lambda c: c.executemany("INSERT OR IGNORE INTO brief_seen_items VALUES (?,?,?)",
+                                 [(kind, k, date) for k in keys]))
+
+
+def seen_before(kind: str, keys: list[str], date: str) -> set[str]:
+    """keys icinden ilk goruldugu gun date'ten once olanlar."""
+    if not keys:
+        return set()
+
+    def q(c):
+        out: set[str] = set()
+        for i in range(0, len(keys), 500):
+            chunk = keys[i:i + 500]
+            marks = ",".join("?" * len(chunk))
+            rows = c.execute(f"SELECT item_key FROM brief_seen_items WHERE kind=? AND first_seen_date<? "
+                             f"AND item_key IN ({marks})", (kind, date, *chunk)).fetchall()
+            out.update(r["item_key"] for r in rows)
+        return out
+    return _run(q)

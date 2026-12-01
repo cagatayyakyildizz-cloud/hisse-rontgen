@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import tempfile
@@ -17,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from . import scheduler, screener, storage
 from .position import PositionError, plan_position
+from .brief.runner import run_brief
 from .analyzer import analyze_stock, build_summary_row
 from .data_fetcher import resolve_symbol
 from .money_flow import compute_money_flow
@@ -282,3 +284,56 @@ def api_position(req: PositionRequest) -> dict[str, Any]:
                              req.max_position_pct, req.avg_turnover)
     except PositionError as exc:
         raise HTTPException(status_code=400, detail=str(exc))
+
+
+# --- Gunluk brif ---
+_BRIEF_LOCK = threading.Lock()
+_brief_state: dict[str, Any] = {"running": False, "last_result": None, "started_at": None}
+
+
+def _brief_worker(force: bool) -> None:
+    """Arka plan is parcacigi: ne olursa olsun running bayragini sifirlar."""
+    try:
+        result = run_brief(force=force)
+    except Exception as exc:  # run_brief atmamali; yine de koru
+        result = {"status": "error", "errors": [str(exc)]}
+    with _BRIEF_LOCK:
+        _brief_state["last_result"] = result
+        _brief_state["running"] = False
+
+
+@app.get("/api/briefs")
+def api_briefs() -> dict[str, Any]:
+    return {"items": storage.list_briefs()}
+
+
+@app.post("/api/briefs/run")
+def api_briefs_run(force: bool = Query(False)) -> dict[str, Any]:
+    with _BRIEF_LOCK:
+        if _brief_state["running"]:
+            return {"started": False, "reason": "busy"}
+        _brief_state["running"] = True
+        _brief_state["started_at"] = dt.datetime.now().isoformat(timespec="seconds")
+    try:
+        threading.Thread(target=_brief_worker, args=(force,), daemon=True).start()
+    except Exception:
+        with _BRIEF_LOCK:
+            _brief_state["running"] = False
+        raise
+    return {"started": True}
+
+
+# /api/briefs/status, /api/briefs/{day} desenine takilmasin diye ondan once tanimli
+@app.get("/api/briefs/status")
+def api_briefs_status() -> dict[str, Any]:
+    with _BRIEF_LOCK:
+        return {"running": _brief_state["running"], "last_result": _brief_state["last_result"],
+                "started_at": _brief_state["started_at"]}
+
+
+@app.get("/api/briefs/{day}")
+def api_brief(day: str = FastAPIPath(..., pattern=r"^\d{4}-\d{2}-\d{2}$")) -> dict[str, Any]:
+    row = storage.get_brief(day)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Bu tarih için brif yok.")
+    return {k: row[k] for k in ("date", "status", "writer", "model", "generated_at", "html", "errors")}
