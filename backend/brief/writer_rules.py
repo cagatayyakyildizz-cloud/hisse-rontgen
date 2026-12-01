@@ -1,6 +1,8 @@
 """Kural tabanlı brif yazarı: olgu paketinden deterministik BriefText üretir (AI yazarın yedeği)."""
 from __future__ import annotations
 
+from backend.brief.render import KAP_FAILED, NEWS_FAILED
+
 SECTION_KEYS = ("market", "macro", "sectors", "kap_news", "watch_out", "tomorrow", "overview")
 WATCH_KINDS = {"unusual_volume", "stage_change", "price_cross_sma200_down"}
 # Genel bakış önceliği: küçük sayı önce.
@@ -106,10 +108,26 @@ def _kap_news(facts: dict) -> list[dict]:
     kap = facts.get("kap") or []
     news = facts.get("news") or {}
     items = (news.get("company") or []) + (news.get("general") or [])
+    status = facts.get("source_status") or {}  # eski briflerde yok: "ok" sayılır
     ids = [i["id"] for i in kap + items if i.get("id")]
-    if not ids:
-        return [_para("Yeni KAP bildirimi ya da haber yok.", ["kap:none"])]
-    return [_para(f"{len(kap)} yeni KAP bildirimi ve {len(items)} haber var; ayrıntılar aşağıdaki listelerde.", ids)]
+    kap_failed = not kap and status.get("kap") == "failed"
+    news_failed = not items and status.get("news") == "failed"
+    out = []
+    if kap_failed:
+        out.append(_para(KAP_FAILED, ["kap:none"]))
+    if news_failed:
+        out.append(_para(NEWS_FAILED, ["kap:none"]))
+    counts = ([] if kap_failed else [f"{len(kap)} yeni KAP bildirimi"]) + ([] if news_failed else [f"{len(items)} haber"])
+    if ids:
+        out.append(_para(" ve ".join(counts) + " var; ayrıntılar aşağıdaki listelerde.", ids))
+    elif not out:
+        out.append(_para("Yeni KAP bildirimi ya da haber yok.", ["kap:none"]))
+    elif counts:
+        out.append(_para("Yeni haber yok." if kap_failed else "Yeni KAP bildirimi yok.", ["kap:none"]))
+    partial = [label for key, label in (("kap", "KAP"), ("news", "haber")) if status.get(key) == "partial"]
+    if partial:
+        out.append(_para(f"Bazı {' ve '.join(partial)} kaynakları alınamadı (bkz. teknik notlar).", ["kap:none"]))
+    return out
 
 
 def _stock_paras(s: dict) -> list[dict]:

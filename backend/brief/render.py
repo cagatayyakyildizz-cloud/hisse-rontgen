@@ -7,6 +7,9 @@ from datetime import datetime
 NA = "veri yok"
 DISCLAIMER = "Bu rapor yatırım tavsiyesi değildir."
 NO_EXPECTATIONS = "Beklenti verisi yok."
+KAP_FAILED = "KAP verisi alınamadı (bkz. teknik notlar)."
+NEWS_FAILED = "Haber verisi alınamadı (bkz. teknik notlar)."
+PARTIAL_SOURCES = "Bazı kaynaklar alınamadı (bkz. teknik notlar)."
 
 
 def fmt_num(x: float | None, nd: int = 2) -> str:
@@ -150,15 +153,29 @@ def _news_item(it: dict) -> str:
     return li + "</li>"
 
 
+def _partial_note(status: str | None) -> str:
+    return f"<p><small>{PARTIAL_SOURCES}</small></p>" if status == "partial" else ""
+
+
 def _kap_news(facts: dict, text: dict) -> str:
     news = facts.get("news") or {}
     kap = facts.get("kap") or []
+    status = facts.get("source_status") or {}  # eski briflerde yok: "ok" sayılır
     body = "<h3>KAP bildirimleri</h3>"
-    body += "<ul>" + "".join(_kap_item(i, text) for i in kap) + "</ul>" if kap else "<p>Yeni bildirim yok.</p>"
-    for label, key in (("Şirket haberleri", "company"), ("Genel haberler", "general")):
-        items = news.get(key) or []
-        body += f"<h3>{label}</h3>"
-        body += "<ul>" + "".join(_news_item(i) for i in items) + "</ul>" if items else "<p>Yeni haber yok.</p>"
+    if kap:
+        body += "<ul>" + "".join(_kap_item(i, text) for i in kap) + "</ul>"
+    else:
+        body += f"<p>{KAP_FAILED if status.get('kap') == 'failed' else 'Yeni bildirim yok.'}</p>"
+    body += _partial_note(status.get("kap"))
+    lists = [(label, news.get(key) or []) for label, key in (("Şirket haberleri", "company"),
+                                                            ("Genel haberler", "general"))]
+    if status.get("news") == "failed" and not any(items for _, items in lists):
+        body += f"<h3>Haberler</h3><p>{NEWS_FAILED}</p>"
+    else:
+        for label, items in lists:
+            body += f"<h3>{label}</h3>"
+            body += "<ul>" + "".join(_news_item(i) for i in items) + "</ul>" if items else "<p>Yeni haber yok.</p>"
+        body += _partial_note(status.get("news"))
     return _section("KAP ve haberler", body + _note(text, text["sections"].get("kap_news")))
 
 

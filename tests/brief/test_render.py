@@ -107,6 +107,28 @@ def test_macro_always_says_no_expectations():
         assert "<p>Beklenti verisi yok.</p>" in _section_html(render_html(facts, write_rules(facts)), "Makro")
 
 
+def test_failed_sources_are_not_shown_as_nothing_new():
+    f = sample_facts(source_status={"kap": "failed", "news": "failed"})
+    sec = _section_html(render_html(f, {}), "KAP ve haberler")  # yazar metni olmadan: render'in kendisi
+    assert "<p>KAP verisi alınamadı (bkz. teknik notlar).</p>" in sec
+    assert "<p>Haber verisi alınamadı (bkz. teknik notlar).</p>" in sec
+    assert "Yeni bildirim yok" not in sec and "Yeni haber yok" not in sec
+
+
+def test_partial_sources_show_items_and_note():
+    f = facts_with_kap("Başlık", "https://x.org")
+    f["source_status"] = {"kap": "partial", "news": "partial"}
+    sec = _section_html(render_html(f, write_rules(f)), "KAP ve haberler")
+    assert "Başlık" in sec and "Yeni haber yok." in sec
+    assert sec.count("Bazı kaynaklar alınamadı (bkz. teknik notlar).") == 2  # KAP + haber
+
+
+def test_ok_or_unknown_source_status_keeps_nothing_new_text():
+    for f in (sample_facts(), sample_facts(source_status={"kap": "ok", "news": "ok"})):
+        sec = _section_html(render_html(f, {}), "KAP ve haberler")
+        assert "<p>Yeni bildirim yok.</p>" in sec and "alınamadı" not in sec
+
+
 def test_missing_stock_and_news_related():
     f = sample_facts(stocks=[{"symbol": "ASELS.IS", "display": "ASELS", "missing": True}],
                      news={"company": [{"id": "news:a", "kind": "news", "symbols": [], "title": "H", "source": "S",

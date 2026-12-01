@@ -147,6 +147,36 @@ def test_rules_macro_keeps_negative_sign():
     assert write_rules(f)["sections"]["macro"][0]["text"] == "Cari denge: -4,50 (01.10.2026)."
 
 
+def _kap_news_texts(f) -> list[str]:
+    return [p["text"] for p in write_rules(f)["sections"]["kap_news"]]
+
+
+def test_rules_kap_news_failed_sources():
+    f = empty_facts()
+    f["source_status"] = {"kap": "failed", "news": "failed"}
+    assert _kap_news_texts(f) == ["KAP verisi alınamadı (bkz. teknik notlar).",
+                                  "Haber verisi alınamadı (bkz. teknik notlar)."]
+    f["source_status"] = {"kap": "failed", "news": "ok"}
+    assert _kap_news_texts(f) == ["KAP verisi alınamadı (bkz. teknik notlar).", "Yeni haber yok."]
+    f["news"] = {"company": [{"id": "news:a"}], "general": []}
+    assert _kap_news_texts(f) == ["KAP verisi alınamadı (bkz. teknik notlar).",
+                                  "1 haber var; ayrıntılar aşağıdaki listelerde."]
+    f = empty_facts()
+    f["source_status"] = {"kap": "ok", "news": "failed"}
+    assert _kap_news_texts(f) == ["Haber verisi alınamadı (bkz. teknik notlar).", "Yeni KAP bildirimi yok."]
+
+
+def test_rules_kap_news_partial_and_ok():
+    f = empty_facts()
+    f["kap"] = [{"id": "kap:1"}]
+    f["source_status"] = {"kap": "partial", "news": "ok"}
+    assert _kap_news_texts(f) == ["1 yeni KAP bildirimi ve 0 haber var; ayrıntılar aşağıdaki listelerde.",
+                                  "Bazı KAP kaynakları alınamadı (bkz. teknik notlar)."]
+    f["source_status"] = {"kap": "ok", "news": "ok"}
+    assert _kap_news_texts(f) == ["1 yeni KAP bildirimi ve 0 haber var; ayrıntılar aşağıdaki listelerde."]
+    assert _kap_news_texts(empty_facts()) == ["Yeni KAP bildirimi ya da haber yok."]
+
+
 def test_rules_macro_error_and_no_score_words():
     f = empty_facts()
     f["macro"] = {"items": [], "error": "EVDS anahtarı tanımlı değil"}

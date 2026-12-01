@@ -9,6 +9,8 @@ from backend import storage
 from backend.brief import facts as facts_mod
 from backend.brief.calendar import IST
 from backend.brief.facts import Deps, build_facts
+from backend.brief.sources import kap as kap_mod
+from backend.brief.sources import news as news_mod
 from backend.brief.sources.market import fetch_macro_series_3mo
 from backend.brief.stock_facts import stock_facts
 from tests.brief.conftest import prev_thyao
@@ -99,6 +101,43 @@ def test_build_facts_real_stock_facts_chain(make_bundle):
     dumped = json.dumps(f)
     for bad in ("score", "composite", "piotroski", "minervini"):
         assert bad not in dumped
+
+
+def test_source_status_ok_and_skipped(fake_deps):
+    assert build_facts(D, WL, SETTINGS, fake_deps, DAYS)["source_status"] == {"kap": "ok", "news": "ok"}
+    f = build_facts(D, [{"symbol": "AAPL", "market": "us"}], SETTINGS, fake_deps, DAYS)
+    assert f["source_status"] == {"kap": "skipped", "news": "ok"}
+
+
+def test_source_status_failed(fake_deps):
+    fake_deps.kap_fetch = lambda t, s, e: ([], ["KAP THYAO: ReadTimeout: x"])
+
+    def boom(*a):
+        raise RuntimeError("x")
+
+    fake_deps.news_fetch = boom
+    assert build_facts(D, WL, SETTINGS, fake_deps, DAYS)["source_status"] == {"kap": "failed", "news": "failed"}
+
+    two = WL + [{"symbol": "ASELS.IS", "market": "bist"}]
+    fake_deps.kap_fetch = lambda t, s, e: ([], [kap_mod.BLOCKED_MSG])  # tek mesaja indirgenmis 403
+    n_req = len(two) + len(news_mod.GENERAL_FEEDS)
+    fake_deps.news_fetch = lambda st, s, e: ({"company": [], "general": []}, [f"Haber {i}: Timeout" for i in range(n_req)])
+    assert build_facts(D, two, SETTINGS, fake_deps, DAYS)["source_status"] == {"kap": "failed", "news": "failed"}
+
+    fake_deps.kap_fetch = lambda t, s, e: (_ for _ in ()).throw(RuntimeError("istemci"))
+    assert build_facts(D, WL, SETTINGS, fake_deps, DAYS)["source_status"]["kap"] == "failed"
+
+
+def test_source_status_partial(fake_deps):
+    two = WL + [{"symbol": "ASELS.IS", "market": "bist"}]
+    fake_deps.kap_fetch = lambda t, s, e: ([], ["KAP ASELS: ReadTimeout: x"])  # THYAO yaniti bos ama basarili
+    news_item = {"id": "news:1", "kind": "news", "symbols": [], "title": "t", "source": "AA", "url": "",
+                 "published": None, "subject": None, "summary_untrusted": "", "related_sources": []}
+    fake_deps.news_fetch = lambda st, s, e: ({"company": [], "general": [news_item]}, ["Haber AA Ekonomi: Timeout"])
+    f = build_facts(D, two, SETTINGS, fake_deps, DAYS)
+    assert f["source_status"] == {"kap": "partial", "news": "partial"}
+    fake_deps.kap_fetch = lambda t, s, e: ([], ["KAP IGS listesi: HTTPError: x"])  # kod cozumu yok, istekler basarili
+    assert build_facts(D, two, SETTINGS, fake_deps, DAYS)["source_status"]["kap"] == "partial"
 
 
 EARLY = datetime(2026, 12, 1, 18, 31, tzinfo=IST)

@@ -11,15 +11,19 @@ import pandas as pd
 from backend import storage
 from backend.brief.calendar import IST, news_window, parse_brief_time, skipped_days
 from backend.brief.diff import stock_events
-from backend.brief.sources.kap import fetch_kap
+from backend.brief.sources.kap import BLOCKED_MSG, fetch_kap
 from backend.brief.sources.macro import evds_latest, upcoming_ppk
 from backend.brief.sources.market import fetch_macro_series_3mo, market_quotes
-from backend.brief.sources.news import fetch_news
+from backend.brief.sources.news import GENERAL_FEEDS, fetch_news
 from backend.brief.stock_facts import stock_facts
 from backend.data_fetcher import fetch_stock_bundle
 from backend.reference_data import themes as ref_themes
 
 log = logging.getLogger(__name__)
+
+# kap._error_message biçimleri: "KAP IGS listesi: ...", "KAP istemci: ..."
+KAP_IGS_ERR_PREFIX = "KAP IGS listesi:"
+KAP_CLIENT_ERR_PREFIX = "KAP istemci:"
 
 
 @dataclass
@@ -94,6 +98,25 @@ def _drop_seen(kind: str, items: list[dict], d: date) -> list[dict]:
     return [i for i in items if i["id"] not in seen]
 
 
+def _source_status(errs: list[str], n_items: int, n_requests: int, fatal: bool = False) -> str:
+    """Kaynak durumu (adaptör hata listesinden): hata yoksa "ok"; hiç öğe gelmemiş ve tüm istekler
+    (ya da istemcinin kendisi) başarısızsa "failed"; aksi halde "partial"."""
+    if not errs:
+        return "ok"
+    if n_items == 0 and (fatal or len(errs) >= n_requests):
+        return "failed"
+    return "partial"
+
+
+def _kap_status(errs: list[str], n_items: int, n_tickers: int) -> str:
+    # IGS kod listesi hatası tek başına istek hatası değildir (kodla yeniden denenir); 403/503 ve
+    # istemci hatası tek mesaja indirgendiği için tüm istekleri kapsar.
+    requests_failed = [e for e in errs if not e.startswith(KAP_IGS_ERR_PREFIX)]
+    fatal = any(e == BLOCKED_MSG or e.startswith(KAP_CLIENT_ERR_PREFIX) for e in errs)
+    status = _source_status(requests_failed, n_items, n_tickers, fatal)
+    return "partial" if status == "ok" and errs else status
+
+
 def _ist(now: datetime | None) -> datetime:
     if now is None:
         return datetime.now(IST)
@@ -156,12 +179,15 @@ def build_facts(d: date, watchlist: list[dict], settings: dict, deps: Deps,
     # KAP
     bist_tickers = [_display(w["symbol"]) for w in watchlist if w.get("market", "bist") == "bist"]
     kap: list[dict] = []
+    status = {"kap": "skipped", "news": "failed"}
     if not bist_tickers:
         missing.append("izleme listesinde BIST hissesi yok")
     else:
+        status["kap"] = "failed"
         try:
             items, errs = deps.kap_fetch(bist_tickers, start, end)
             errors += errs
+            status["kap"] = _kap_status(errs, len(items), len(bist_tickers))
             kap = _drop_seen("kap", _merge_kap(items), d)
         except Exception as exc:
             errors.append(_err("KAP", exc))
@@ -171,6 +197,8 @@ def build_facts(d: date, watchlist: list[dict], settings: dict, deps: Deps,
     try:
         got, errs = deps.news_fetch(news_stocks, start, end)
         errors += errs
+        n_items = sum(len(got.get(k) or []) for k in ("company", "general"))
+        status["news"] = _source_status(errs, n_items, len(news_stocks) + len(GENERAL_FEEDS))
         news = {k: _drop_seen("news", got.get(k, []), d) for k in ("company", "general")}
     except Exception as exc:
         errors.append(_err("Haber", exc))
@@ -202,6 +230,7 @@ def build_facts(d: date, watchlist: list[dict], settings: dict, deps: Deps,
         "stocks": stocks,
         "kap": kap,
         "news": news,
+        "source_status": status,
         "calendar": {"earnings": earnings},
         "missing": missing,
         "errors": errors,
