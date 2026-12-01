@@ -64,3 +64,23 @@ def test_fund_multiples_scaled_to_d_price():
     ff = fund_facts(fund, price_d=90.0, price_now=100.0)
     assert ff["pe"] == pytest.approx(9.0) and ff["pb"] == pytest.approx(1.8)
     assert ff["ev_ebitda"] == pytest.approx((150 - 10) / 30)
+
+
+def test_bars_after_d_do_not_reach_facts(make_bundle):
+    d = date(2026, 12, 1)
+    base = with_history(make_bundle(), periods=300, end="2026-12-01")
+    extended = with_history(make_bundle(), periods=300, end="2026-12-01")
+    h = extended["history"]
+    spike = h.iloc[[-1]].copy()
+    spike.index = pd.DatetimeIndex([pd.Timestamp("2026-12-02")])
+    spike[["Open", "High", "Low", "Close"]] = 500.0
+    spike["Volume"] = 50_000_000.0
+    extended["history"] = pd.concat([h, spike])
+    extended["benchmark"] = extended["history"].copy()
+
+    a = stock_facts(base, d, price_now=100.0)
+    b = stock_facts(extended, d, price_now=100.0)
+    for key in ("price", "prev_close", "change_pct", "as_of", "vol_ratio_20", "ma", "rsi14",
+                "macd", "macd_signal", "macd_hist", "atr14", "dist_high_52w_pct"):
+        assert b[key] == a[key], key
+    assert b["as_of"] == "2026-12-01" and b["has_bar_on_d"] is True
