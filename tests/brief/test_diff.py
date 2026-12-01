@@ -53,6 +53,14 @@ def test_sma200_down_and_ema_down():
 def test_new_financials_and_stage_change():
     ev = stock_events(sf(stage=1, fund=dict(period="2026-06-30")), sf(stage=2, fund=dict(period="2026-09-30")))
     assert set(kinds(ev)) == {"stage_change", "new_financials"}
+    nf = next(e for e in ev if e["kind"] == "new_financials")
+    assert "30.06.2026 → 30.09.2026" in nf["text"]
+    assert nf["data"] == {"from": "2026-06-30", "to": "2026-09-30"}
+
+
+def test_new_financials_unparseable_period_falls_back():
+    ev = stock_events(sf(fund=dict(period="2026Q2")), sf(fund=dict(period="2026Q3")))
+    assert "2026Q2 → 2026Q3" in ev[0]["text"]
 
 
 def test_stage_change_text_uses_labels():

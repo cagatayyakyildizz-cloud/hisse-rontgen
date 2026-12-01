@@ -1,6 +1,7 @@
 """Dunden fark olaylari: iki StockFacts arasindaki esik/isaret degisimleri (saf)."""
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 VOL_RATIO_THRESHOLD = 2.0
@@ -8,6 +9,13 @@ VOL_RATIO_THRESHOLD = 2.0
 
 def _tr(v: float, nd: int = 1) -> str:
     return f"{v:,.{nd}f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _tr_date(s: str) -> str:
+    try:
+        return date.fromisoformat(s).strftime("%d.%m.%Y")
+    except (TypeError, ValueError):
+        return str(s)
 
 
 def _ev(kind: str, text: str, data: dict) -> dict:
@@ -109,7 +117,7 @@ def _financial_events(prev: dict, cur: dict) -> list[dict]:
     p, c = pf.get("period"), cf.get("period")
     if p is None or c is None or p == c:
         return []
-    return [_ev("new_financials", f"Yeni finansal dönem verisi geldi ({p} → {c}).", {"from": p, "to": c})]
+    return [_ev("new_financials", f"Yeni finansal dönem verisi geldi ({_tr_date(p)} → {_tr_date(c)}).", {"from": p, "to": c})]
 
 
 def stock_events(prev: dict | None, cur: dict) -> list[dict]:
