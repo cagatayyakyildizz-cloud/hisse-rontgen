@@ -100,6 +100,38 @@ def test_fetch_news_with_fake_get():
     assert len(calls) == 1 + len(GENERAL_FEEDS)
 
 
+def _rss(*items: tuple[str, str, str]) -> bytes:
+    body = "".join(f"<item><title>{t}</title><link>{link}</link><pubDate>{pub}</pubDate></item>"
+                   for t, link, pub in items)
+    return f'<?xml version="1.0"?><rss version="2.0"><channel><title>x</title>{body}</channel></rss>'.encode()
+
+
+def test_same_story_in_company_and_general_feeds_listed_once():
+    story = "THY yeni uçak siparişini açıkladı"
+    feeds = {
+        "news.google.com": _rss((f"{story} - Bloomberg HT", "https://bloomberght.com/1", "Tue, 01 Dec 2026 07:00:00 GMT")),
+        GENERAL_FEEDS[0][1]: _rss((story, "https://aa.com.tr/1", "Tue, 01 Dec 2026 06:00:00 GMT"),
+                                  ("Merkez Bankası rezervleri arttı", "https://aa.com.tr/2", "Tue, 01 Dec 2026 08:00:00 GMT")),
+    }
+
+    class Resp:
+        status_code = 200
+        def __init__(self, content):
+            self.content = content
+        def raise_for_status(self):
+            pass
+
+    def fake_get(url, timeout=None, headers=None):
+        return Resp(next((c for k, c in feeds.items() if k in url), _rss()))
+
+    out, errs = fetch_news([STOCK], START, END, get=fake_get)
+    assert errs == []
+    assert [i["title"] for i in out["company"]] == [story]
+    assert out["company"][0]["symbols"] == ["THYAO.IS"] and out["company"][0]["related_sources"] == ["Bloomberg HT"]
+    assert out["company"][0]["source"] == GENERAL_FEEDS[0][0]  # en erken yayın temsilci
+    assert [i["title"] for i in out["general"]] == ["Merkez Bankası rezervleri arttı"]
+
+
 def _hostile_xml():
     return b"""<?xml version="1.0"?><rss version="2.0"><channel><title>x</title>
 <item><title>A &amp;lt;b&amp;gt;x&amp;lt;/b&amp;gt; &lt;img src=x onerror=alert(1)&gt; hi</title>

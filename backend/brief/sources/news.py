@@ -207,10 +207,12 @@ def fetch_news(
             general += _fetch(get, url, name, [])
         except Exception as exc:
             errors.append(f"Haber {name}: {type(exc).__name__}")
+    # Aynı haber hem şirket hem genel akışta çıkabilir: birlikte gruplanır, sembollü gruplar şirkete gider.
+    groups = group_duplicates(in_window(company + general, start, end))
     return (
         {
-            "company": group_duplicates(in_window(company, start, end)),
-            "general": group_duplicates(in_window(general, start, end)),
+            "company": [g for g in groups if g["symbols"]],
+            "general": [g for g in groups if not g["symbols"]],
         },
         errors,
     )
