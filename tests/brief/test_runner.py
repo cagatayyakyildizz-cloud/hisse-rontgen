@@ -1,0 +1,105 @@
+import json
+import os
+import time
+from datetime import date, datetime
+
+import pytest
+
+from backend import storage
+from backend.brief import runner
+from backend.brief.calendar import IST
+from backend.brief.runner import run_brief
+from backend.brief.writer_rules import write_rules
+
+EVENING = datetime(2026, 12, 1, 19, 0, tzinfo=IST)
+WL = [{"symbol": "THYAO.IS", "market": "bist"}]
+
+
+def write_rules_adapter(facts, settings):
+    return write_rules(facts)
+
+
+def _run(fake_deps, **kw):
+    kw.setdefault("writer", write_rules_adapter)
+    return run_brief(now=EVENING, deps=fake_deps, watchlist_loader=lambda: WL, **kw)
+
+
+def test_runner_saves_ok_brief(fake_deps):
+    r = _run(fake_deps)
+    assert r["status"] == "ok" and storage.get_brief("2026-12-01")["status"] == "ok"
+    assert not runner.lock_path().exists()
+
+
+def test_runner_skips_existing_unless_forced(fake_deps):
+    _run(fake_deps)
+    assert _run(fake_deps)["status"] == "exists"
+    assert _run(fake_deps, force=True)["status"] == "ok"
+
+
+def test_runner_lock_prevents_parallel_run(fake_deps):
+    runner.lock_path().parent.mkdir(parents=True, exist_ok=True)
+    runner.lock_path().write_text("x")
+    assert _run(fake_deps)["status"] == "busy"
+    assert storage.get_brief("2026-12-01") is None
+    assert runner.lock_path().exists()  # baskasinin kilidine dokunulmaz
+
+
+def test_runner_stale_lock_is_replaced(fake_deps):
+    p = runner.lock_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text("x")
+    old = time.time() - 3 * 3600
+    os.utime(p, (old, old))
+    assert _run(fake_deps)["status"] == "ok"
+    assert not p.exists()
+
+
+def test_runner_error_is_saved(fake_deps):
+    def boom(facts, settings):
+        raise RuntimeError("patladi")
+    r = _run(fake_deps, writer=boom)
+    assert r["status"] == "error" and storage.get_brief("2026-12-01")["status"] == "error"
+    assert not runner.lock_path().exists()
+
+
+def test_runner_marks_items_seen(fake_deps):
+    _run(fake_deps)
+    assert storage.seen_before("kap", ["kap:2"], "2026-12-02") == {"kap:2"}
+
+
+def test_runner_error_reason_scrubs_settings_secrets(fake_deps, monkeypatch):
+    secret = "AIzaSECRETKEY123456"
+    monkeypatch.setattr(runner, "load_settings",
+                        lambda: {"GEMINI_API_KEY": secret, "BRIEF_TIME": "18:30", "EVDS_API_KEY": None})
+
+    def boom(facts, settings):
+        raise RuntimeError(f"401 key={secret}")
+    r = _run(fake_deps, writer=boom)
+    saved = storage.get_brief("2026-12-01")
+    assert r["status"] == "error"
+    assert secret not in json.dumps(r) and secret not in saved["html"] and secret not in json.dumps(saved["errors"])
+
+
+def test_runner_no_target_when_market_fetch_fails(fake_deps):
+    def bad(symbol):
+        raise RuntimeError("ag yok")
+    fake_deps.market_fetch = bad
+    assert _run(fake_deps)["status"] == "no_target"
+
+
+def test_cli_exit_codes_and_json(monkeypatch, capsys):
+    seen = {}
+
+    def fake_run(**kw):
+        seen.update(kw)
+        return {"status": "error", "date": "2026-12-01", "writer": None, "errors": ["c"]}
+    monkeypatch.setattr(runner, "run_brief", fake_run)
+    assert runner.main(["--date", "2026-12-01", "--force"]) == 1
+    assert seen == {"day": date(2026, 12, 1), "force": True}
+    assert json.loads(capsys.readouterr().out)["status"] == "error"
+    monkeypatch.setattr(runner, "run_brief",
+                        lambda **kw: {"status": "exists", "date": None, "writer": None, "errors": []})
+    assert runner.main([]) == 0
+    with pytest.raises(SystemExit) as e:
+        runner.main(["--date", "bozuk"])
+    assert e.value.code == 2
