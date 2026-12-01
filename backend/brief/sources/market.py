@@ -15,12 +15,7 @@ MARKET_SYMBOLS: list[tuple[str, str, str, str]] = [
     ("XU030", "BIST 30", "XU030.IS", "bist"),
     ("XBANK", "BIST Bankacılık", "XBANK.IS", "sector"),
     ("XUSIN", "BIST Sınai", "XUSIN.IS", "sector"),
-    ("XUTEK", "BIST Teknoloji", "XUTEK.IS", "sector"),
-    ("XULAS", "BIST Ulaştırma", "XULAS.IS", "sector"),
-    ("XGIDA", "BIST Gıda, İçecek", "XGIDA.IS", "sector"),
-    ("XELKT", "BIST Elektrik", "XELKT.IS", "sector"),
-    ("XHOLD", "BIST Holding ve Yatırım", "XHOLD.IS", "sector"),
-    ("XGMYO", "BIST GYO", "XGMYO.IS", "sector"),
+    # XUTEK, XULAS, XGIDA, XELKT, XHOLD, XGMYO: Yahoo 01.12.2026'da veri döndürmediği için çıkarıldı.
     ("SPX", "S&P 500", "^GSPC", "global"),
     ("NDX", "Nasdaq Bileşik", "^IXIC", "global"),
     ("DJI", "Dow Jones", "^DJI", "global"),

@@ -102,11 +102,11 @@ python -m backend.brief.runner --force            # varsa yeniden üret
 
 **Zamanlanmış görev (Windows, yönetici yetkisi gerekmez)**
 ```powershell
-powershell -ExecutionPolicy Bypass -File toolsrif_gorevi_kur.ps1            # kur (saat: .env BRIEF_TIME ya da 18:30)
-powershell -ExecutionPolicy Bypass -File toolsrif_gorevi_kur.ps1 -Saat 19:00 # saati elle ver
-powershell -ExecutionPolicy Bypass -File toolsrif_gorevi_kur.ps1 -Kaldir     # görevi sil
+powershell -ExecutionPolicy Bypass -File tools\brif_gorevi_kur.ps1            # kur (saat: .env BRIEF_TIME ya da 18:30)
+powershell -ExecutionPolicy Bypass -File tools\brif_gorevi_kur.ps1 -Saat 19:00 # saati elle ver
+powershell -ExecutionPolicy Bypass -File tools\brif_gorevi_kur.ps1 -Kaldir     # görevi sil
 ```
-Görev `HisseRontgen-GunlukBrif` adıyla Pazartesi–Cuma belirlenen saatte ve oturum açıldıktan 5 dakika sonra çalışır. **Bilgisayar kapalıysa** görev, bilgisayar açıldığında kaçırılan çalıştırmayı yakalar. Çıktı `.cacherif_gorevi.log` dosyasına yazılır.
+Görev `HisseRontgen-GunlukBrif` adıyla Pazartesi–Cuma belirlenen saatte ve oturum açıldıktan 5 dakika sonra çalışır. **Bilgisayar kapalıysa** görev, bilgisayar açıldığında kaçırılan çalıştırmayı yakalar. Çıktı `.cache\brif_gorevi.log` dosyasına yazılır.
 
 **Veri kaynakları ve sınırlar**
 - **Fiyatlar:** yfinance (Yahoo); gecikmeli olabilir ve resmî veri değildir.
