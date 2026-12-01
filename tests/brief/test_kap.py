@@ -1,4 +1,5 @@
 from datetime import datetime
+from pathlib import Path
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
@@ -136,3 +137,9 @@ def test_kap_igs_failure_falls_back_to_tickers_and_records_error():
     items, errs = run(["THYAO"], fake_kap([disc(index=1)], calls=calls, igs_error=KapError("down")))
     assert calls[0][0] == "THYAO" and len(items) == 1
     assert len(errs) == 1 and "IGS" in errs[0]
+
+
+def test_kap_client_pinned_to_minor_version():
+    # kap.py ozel kap._http'e dayaniyor: yalnizca 1.2.x ile dogrulandi.
+    req = (Path(__file__).resolve().parents[2] / "requirements.txt").read_text(encoding="utf-8").splitlines()
+    assert [line.strip() for line in req if line.startswith("kap-client")] == ["kap-client==1.2.*"]

@@ -6,6 +6,6 @@ yfinance==1.8.0
 pandas>=2.2.0,<4.0
 numpy>=1.26.0,<3.0
 requests>=2.31,<3
-kap-client>=1.2,<2
+kap-client==1.2.*
 feedparser>=6.0,<7
 google-genai>=1.0,<2
