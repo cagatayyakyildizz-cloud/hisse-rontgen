@@ -89,7 +89,12 @@ def _default_watchlist() -> list[dict]:
 def run_brief(*, day: date | None = None, force: bool = False, now: datetime | None = None,
               deps: Deps | None = None, watchlist_loader: Callable[[], list[dict]] | None = None,
               writer: Callable[[dict, dict], dict] | None = None) -> dict:
-    if not _acquire_lock():
+    """Asla istisna fırlatmaz: her hata {"status": "error", ...} olarak döner."""
+    try:
+        locked = _acquire_lock()
+    except Exception as exc:
+        return _result("error", errors=[_short_reason(exc, {})])
+    if not locked:
         return _result("busy", errors=["başka bir brif çalışıyor"])
     try:
         return _run_locked(day, force, now, deps, watchlist_loader, writer)
@@ -97,45 +102,61 @@ def run_brief(*, day: date | None = None, force: bool = False, now: datetime | N
         _release_lock()
 
 
-def _run_locked(day, force, now, deps, watchlist_loader, writer) -> dict:
-    settings = load_settings()
-    now = now or datetime.now(IST)
-    writer = writer or write_ai
-    watchlist_loader = watchlist_loader or _default_watchlist
-    deps = deps or Deps.live(settings)
-
+def _save_error_brief(d: date, reason: str, facts: dict) -> None:
+    """Hata brifini kaydeder; aynı tarihte iyi (ok) brif varsa ona dokunmaz."""
     try:
-        days = xu_trading_days(deps.market_fetch("XU100.IS"))
-    except Exception as exc:
-        return _result("no_target", errors=[_short_reason(exc, settings)])
-    d = day or target_day(now, days, parse_brief_time(settings.get("BRIEF_TIME")))
-    if d is None:
-        return _result("no_target", errors=["hedef işlem günü bulunamadı"])
-
-    if not force:
         existing = storage.get_brief(d.isoformat())
         if existing and existing["status"] == "ok":
-            return _result("exists", d, existing.get("writer"))
+            return
+        storage.save_brief(d.isoformat(), "error", None, None, _error_html(d, reason), facts or {}, [reason])
+    except Exception as exc:
+        log.error("hata brifi kaydedilemedi: %s", _short_reason(exc, {}))
 
+
+def _run_locked(day, force, now, deps, watchlist_loader, writer) -> dict:
+    settings: dict = {}
+    d: date | None = None
     facts: dict = {}
     try:
+        settings = load_settings()
+        now = now or datetime.now(IST)
+        writer = writer or write_ai
+        watchlist_loader = watchlist_loader or _default_watchlist
+        deps = deps or Deps.live(settings)
+
+        try:
+            days = xu_trading_days(deps.market_fetch("XU100.IS"))
+        except Exception as exc:
+            return _result("no_target", errors=[_short_reason(exc, settings)])
+        d = day or target_day(now, days, parse_brief_time(settings.get("BRIEF_TIME")))
+        if d is None:
+            return _result("no_target", errors=["hedef işlem günü bulunamadı"])
+
+        if not force:
+            existing = storage.get_brief(d.isoformat())
+            if existing and existing["status"] == "ok":
+                return _result("exists", d, existing.get("writer"))
+
         facts = facts_mod.build_facts(d, watchlist_loader(), settings, deps, days)
         text = writer(facts, settings)
         html = render_html(facts, text)
+        errors = list(facts.get("errors", []))
+        storage.save_brief(d.isoformat(), "ok", text["writer"], text.get("model"), html, facts, errors)
     except Exception as exc:
-        log.exception("brif uretilemedi")
         reason = _short_reason(exc, settings)
-        try:
-            storage.save_brief(d.isoformat(), "error", None, None, _error_html(d, reason), facts or {}, [reason])
-        except Exception:
-            log.exception("hata brifi kaydedilemedi")
+        log.error("brif uretilemedi: %s", reason)  # ham traceback yok: sırlar sızmasın
+        if d is not None:
+            _save_error_brief(d, reason, facts)
         return _result("error", d, errors=[reason])
 
-    errors = list(facts.get("errors", []))
-    storage.save_brief(d.isoformat(), "ok", text["writer"], text.get("model"), html, facts, errors)
-    storage.mark_seen("kap", [i["id"] for i in facts.get("kap", [])], d.isoformat())
-    news = facts.get("news") or {}
-    storage.mark_seen("news", [i["id"] for k in ("company", "general") for i in news.get(k, [])], d.isoformat())
+    try:
+        news = facts.get("news") or {}
+        storage.mark_seen("kap", [i["id"] for i in facts.get("kap", [])], d.isoformat())
+        storage.mark_seen("news", [i["id"] for k in ("company", "general") for i in news.get(k, [])], d.isoformat())
+    except Exception as exc:
+        warn = "görülenler işaretlenemedi: " + _short_reason(exc, settings)
+        log.error(warn)
+        errors.append(warn)
     return _result("ok", d, text["writer"], errors)
 
 
@@ -150,9 +171,15 @@ def main(argv: list[str] | None = None) -> int:
             day = date.fromisoformat(args.date)
         except ValueError:
             p.error(f"geçersiz tarih: {args.date} (YYYY-MM-DD bekleniyor)")
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except Exception:
+                pass
     logging.basicConfig(level=logging.INFO, stream=sys.stderr)
     result = run_brief(day=day, force=args.force)
-    print(json.dumps(result, ensure_ascii=False))
+    print(json.dumps(result, ensure_ascii=True))
     return 0 if result["status"] in ("ok", "exists", "no_target") else 1
 
 

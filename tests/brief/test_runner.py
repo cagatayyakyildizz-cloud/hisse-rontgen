@@ -103,3 +103,50 @@ def test_cli_exit_codes_and_json(monkeypatch, capsys):
     with pytest.raises(SystemExit) as e:
         runner.main(["--date", "bozuk"])
     assert e.value.code == 2
+
+
+def test_cli_non_ascii_result_survives_narrow_stdout(monkeypatch):
+    import io
+    import sys
+    monkeypatch.setattr(runner, "run_brief",
+                        lambda **kw: {"status": "ok", "date": None, "writer": None, "errors": ["312 \u20ba \u2192"]})
+    buf = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(buf, encoding="cp1254"))
+    assert runner.main([]) == 0
+    sys.stdout.flush()
+    assert json.loads(buf.getvalue().decode("ascii"))["errors"] == ["312 \u20ba \u2192"]
+
+
+def test_runner_mark_seen_failure_keeps_ok(fake_deps, monkeypatch):
+    def bad(*a, **k):
+        raise RuntimeError("db kilitli")
+    monkeypatch.setattr(storage, "mark_seen", bad)
+    r = _run(fake_deps)
+    assert r["status"] == "ok" and any("işaretlenemedi" in e for e in r["errors"])
+    assert storage.get_brief("2026-12-01")["status"] == "ok"
+
+
+def test_runner_never_raises_on_settings_or_save_failure(fake_deps, monkeypatch):
+    def bad_settings():
+        raise RuntimeError("env bozuk")
+    real = runner.load_settings
+    monkeypatch.setattr(runner, "load_settings", bad_settings)
+    assert _run(fake_deps)["status"] == "error"
+    assert not runner.lock_path().exists()
+    monkeypatch.setattr(runner, "load_settings", real)
+
+    def bad_save(*a, **k):
+        raise RuntimeError("disk dolu")
+    monkeypatch.setattr(storage, "save_brief", bad_save)
+    assert _run(fake_deps)["status"] == "error"
+
+
+def test_runner_failed_force_keeps_existing_ok_brief(fake_deps):
+    _run(fake_deps)
+    before = storage.get_brief("2026-12-01")
+
+    def boom(facts, settings):
+        raise RuntimeError("patladi")
+    r = _run(fake_deps, writer=boom, force=True)
+    after = storage.get_brief("2026-12-01")
+    assert r["status"] == "error" and after["status"] == "ok" and after["html"] == before["html"]
