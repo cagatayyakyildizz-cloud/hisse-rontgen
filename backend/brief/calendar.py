@@ -6,6 +6,22 @@ from zoneinfo import ZoneInfo
 
 IST = ZoneInfo("Europe/Istanbul")
 DEFAULT_BRIEF_TIME = time(18, 30)
+# BIST dışı seriler (ABD/Avrupa endeksleri, emtia, döviz, faiz) D günü 18:30'da hâlâ işlem görür;
+# D çubuğu ancak D+1 01:00 (İstanbul) sonrasında kesin kapanış sayılır.
+NON_BIST_FINAL_AT = time(1, 0)
+
+
+def final_bar_day(d: date, now: datetime | None, is_bist: bool) -> date:
+    """Kesin kapanışı alınabilecek son gün: BIST için D; BIST dışı için D+1 01:00'dan önce D-1.
+
+    `now` None ise (geriye dönük/test) kesme yapılmaz. `now` naive ise İstanbul saati sayılır.
+    """
+    if is_bist or now is None:
+        return d
+    now = now.replace(tzinfo=IST) if now.tzinfo is None else now.astimezone(IST)
+    if now >= datetime.combine(d + timedelta(days=1), NON_BIST_FINAL_AT, tzinfo=IST):
+        return d
+    return d - timedelta(days=1)
 
 
 def parse_brief_time(s: str) -> time:

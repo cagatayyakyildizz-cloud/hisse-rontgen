@@ -94,12 +94,20 @@ def _drop_seen(kind: str, items: list[dict], d: date) -> list[dict]:
     return [i for i in items if i["id"] not in seen]
 
 
+def _ist(now: datetime | None) -> datetime:
+    if now is None:
+        return datetime.now(IST)
+    return now.replace(tzinfo=IST) if now.tzinfo is None else now.astimezone(IST)
+
+
 def _err(label: str, exc: Exception) -> str:
     return f"{label}: {type(exc).__name__}: {str(exc)[:120]}"
 
 
 def build_facts(d: date, watchlist: list[dict], settings: dict, deps: Deps,
-                trading_days: list[date]) -> dict:
+                trading_days: list[date], now: datetime | None = None) -> dict:
+    """`now`: üretim anı (runner verir). BIST dışı serilerde D+1 01:00'dan önce D çubuğu atılır;
+    None ise kesme yapılmaz (geriye dönük üretim/testler)."""
     missing: list[str] = []
     errors: list[str] = []
 
@@ -111,7 +119,7 @@ def build_facts(d: date, watchlist: list[dict], settings: dict, deps: Deps,
     # Piyasa
     quotes: list[dict] = []
     try:
-        quotes = market_quotes(d, fetch=deps.market_fetch)
+        quotes = market_quotes(d, fetch=deps.market_fetch, now=now)
     except Exception as exc:
         errors.append(_err("Piyasa", exc))
     missing += [f"{q['name']}: veri yok" for q in quotes if q.get("missing")]
@@ -134,7 +142,7 @@ def build_facts(d: date, watchlist: list[dict], settings: dict, deps: Deps,
         sym, mkt = w["symbol"], w.get("market", "bist")
         disp = _display(sym)
         try:
-            sf = stock_facts(deps.fetch_bundle(sym, mkt), d)
+            sf = stock_facts(deps.fetch_bundle(sym, mkt), d, now=now)
             sf["events"] = stock_events(prev_stocks.get(sf["symbol"]) or prev_stocks.get(sym), sf)
             stocks.append(sf)
             news_stocks.append({"symbol": sf["symbol"], "display": sf["display"],
@@ -182,7 +190,7 @@ def build_facts(d: date, watchlist: list[dict], settings: dict, deps: Deps,
 
     return {
         "date": d.isoformat(),
-        "generated_at": datetime.now(IST).isoformat(timespec="seconds"),
+        "generated_at": _ist(now).isoformat(timespec="seconds"),
         "prev_date": prev_date,
         "skipped_days": [x.isoformat() for x in skipped_days(d, last_brief, trading_days)],
         "window": {"start": start.isoformat(), "end": end.isoformat()},

@@ -1,10 +1,11 @@
 import json
-from datetime import date
+from datetime import date, datetime
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from backend.brief.calendar import IST
 from backend.brief.stock_facts import ema_values, fund_facts, stock_facts, truncate_bundle
 
 
@@ -50,6 +51,22 @@ def test_volume_ratio_on_spike_day(make_bundle):
 def test_stock_facts_no_bar_on_d(make_bundle):
     f = stock_facts(with_history(make_bundle(), periods=300, end="2026-11-27"), date(2026, 12, 1))
     assert f["has_bar_on_d"] is False and f["as_of"] == "2026-11-27"
+
+
+def test_non_bist_intraday_d_bar_dropped_until_d_plus_1_0100(make_bundle):
+    d = date(2026, 12, 1)
+    b = with_history(make_bundle(is_bist=False), periods=300, end="2026-12-01")
+    early = stock_facts(b, d, now=datetime(2026, 12, 1, 18, 31, tzinfo=IST))
+    assert early["as_of"] == "2026-11-30" and early["has_bar_on_d"] is False
+    late = stock_facts(b, d, now=datetime(2026, 12, 2, 2, 0, tzinfo=IST))
+    assert late["as_of"] == "2026-12-01" and late["has_bar_on_d"] is True
+
+
+def test_bist_d_bar_kept_at_brief_time(make_bundle):
+    b = with_history(make_bundle(is_bist=True, currency="TRY", financial_currency="TRY"),
+                     periods=300, end="2026-12-01")
+    f = stock_facts(b, date(2026, 12, 1), now=datetime(2026, 12, 1, 18, 31, tzinfo=IST))
+    assert f["as_of"] == "2026-12-01" and f["has_bar_on_d"] is True
 
 
 def test_stock_facts_short_history(make_bundle):

@@ -1,5 +1,5 @@
 import json
-from datetime import date
+from datetime import date, datetime
 
 import numpy as np
 import pandas as pd
@@ -7,10 +7,12 @@ import pytest
 
 from backend import storage
 from backend.brief import facts as facts_mod
+from backend.brief.calendar import IST
 from backend.brief.facts import Deps, build_facts
 from backend.brief.sources.market import fetch_macro_series_3mo
 from backend.brief.stock_facts import stock_facts
 from tests.brief.conftest import prev_thyao
+from tests.brief.test_stock_facts import make_history
 
 D = date(2026, 12, 1)
 DAYS = [date(2026, 11, 27), date(2026, 11, 30), D]
@@ -97,6 +99,31 @@ def test_build_facts_real_stock_facts_chain(make_bundle):
     dumped = json.dumps(f)
     for bad in ("score", "composite", "piotroski", "minervini"):
         assert bad not in dumped
+
+
+EARLY = datetime(2026, 12, 1, 18, 31, tzinfo=IST)
+
+
+def test_build_facts_drops_intraday_global_quotes_before_d_plus_1_0100(fake_deps):
+    f = build_facts(D, WL, SETTINGS, fake_deps, DAYS, now=EARLY)
+    q = {x["key"]: x for x in f["market"] + f["sectors"]}
+    assert q["SPX"]["as_of"] == "2026-11-30" and q["XU100"]["as_of"] == "2026-12-01"
+    assert q["XBANK"]["as_of"] == "2026-12-01"
+    assert f["generated_at"] == EARLY.isoformat(timespec="seconds")
+    late = build_facts(D, WL, SETTINGS, fake_deps, DAYS, now=datetime(2026, 12, 2, 2, 0, tzinfo=IST))
+    assert {x["key"]: x for x in late["market"]}["SPX"]["as_of"] == "2026-12-01"
+
+
+def test_build_facts_drops_intraday_non_bist_stock_bar_before_d_plus_1_0100(make_bundle):
+    early = EARLY
+    hist = make_history(300, "2026-12-01")
+    b = make_bundle()  # is_bist=False
+    b.update(history=hist, benchmark=hist.copy(), usdtry=pd.DataFrame())
+    us = [{"symbol": "TEST", "market": "us"}]
+    st = build_facts(D, us, SETTINGS, _real_deps(b), DAYS, now=early)["stocks"][0]
+    assert st["as_of"] == "2026-11-30" and st["has_bar_on_d"] is False
+    st = build_facts(D, us, SETTINGS, _real_deps(b), DAYS, now=datetime(2026, 12, 2, 2, 0, tzinfo=IST))["stocks"][0]
+    assert st["as_of"] == "2026-12-01" and st["has_bar_on_d"] is True
 
 
 def test_deps_live_wires_real_functions_with_right_args(monkeypatch):

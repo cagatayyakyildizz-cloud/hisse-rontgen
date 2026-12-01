@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import logging
 import math
-from datetime import date
+from datetime import date, datetime
 from typing import Any
 
 import pandas as pd
 
+from backend.brief.calendar import final_bar_day
 from backend.fundamental import analyze_fundamental
 from backend.market_info import earnings_info
 from backend.technical import analyze_technical
@@ -90,14 +91,15 @@ def _name(bundle: dict) -> str:
     return info.get("longName") or info.get("shortName") or bundle.get("display_symbol") or bundle.get("symbol") or ""
 
 
-def stock_facts(bundle: dict, d: date, price_now: float | None = None) -> dict:
+def stock_facts(bundle: dict, d: date, price_now: float | None = None, now: datetime | None = None) -> dict:
+    """`now`: üretim anı; BIST dışı hissede henüz kesinleşmemiş D çubuğu atılır (final_bar_day)."""
     full_hist = bundle.get("history")
     if price_now is None and isinstance(full_hist, pd.DataFrame) and not full_hist.empty:
         price_now = _num(full_hist["Close"].iloc[-1])
-    tb = truncate_bundle(bundle, d)
+    is_bist = bool(bundle.get("is_bist"))
+    tb = truncate_bundle(bundle, final_bar_day(d, now, is_bist))
     hist = tb.get("history")
     has_hist = isinstance(hist, pd.DataFrame) and not hist.empty
-    is_bist = bool(bundle.get("is_bist"))
 
     tech: dict = {}
     if has_hist:

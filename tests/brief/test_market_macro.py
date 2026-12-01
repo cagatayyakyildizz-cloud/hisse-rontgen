@@ -1,9 +1,10 @@
-from datetime import date
+from datetime import date, datetime
 
 import pandas as pd
 import pytest
 import requests
 
+from backend.brief.calendar import IST
 from backend.brief.config import load_settings
 from backend.brief.sources.macro import (
     EVDS_SERIES,
@@ -58,6 +59,17 @@ def test_failing_symbol_marked_missing():
     qs = {q["key"]: q for q in market_quotes(date(2026, 12, 1), fetch=fetch)}
     assert qs["XBANK"]["missing"] is True and qs["XU100"]["missing"] is False
     assert len(qs) == len(MARKET_SYMBOLS)
+
+
+def test_global_intraday_d_bar_dropped_until_d_plus_1_0100():
+    d = date(2026, 12, 1)
+    fetch = lambda sym: hist({"2026-11-27": 100, "2026-11-30": 101, "2026-12-01": 105})
+    early = {q["key"]: q for q in market_quotes(d, fetch=fetch, now=datetime(2026, 12, 1, 18, 31, tzinfo=IST))}
+    assert early["SPX"]["as_of"] == "2026-11-30" and early["SPX"]["close"] == 101
+    assert early["SPX"]["change_pct"] == pytest.approx(1.0)
+    assert early["XU100"]["as_of"] == "2026-12-01" and early["XBANK"]["as_of"] == "2026-12-01"  # BIST degismez
+    late = {q["key"]: q for q in market_quotes(d, fetch=fetch, now=datetime(2026, 12, 2, 2, 0, tzinfo=IST))}
+    assert late["SPX"]["as_of"] == "2026-12-01" and late["SPX"]["close"] == 105
 
 
 def test_trading_days():

@@ -50,7 +50,7 @@ def make_fake_deps(monkeypatch, **stock_overrides) -> Deps:
             raise RuntimeError("veri yok")
         return {"symbol": symbol}
 
-    def fake_stock_facts(bundle, d, price_now=None):
+    def fake_stock_facts(bundle, d, price_now=None, now=None):
         sym = bundle["symbol"]
         return sample_stock(sym, is_bist=sym.endswith(".IS"), **stock_overrides)
 

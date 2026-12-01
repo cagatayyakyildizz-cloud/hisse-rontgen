@@ -137,7 +137,7 @@ def _run_locked(day, force, now, deps, watchlist_loader, writer) -> dict:
             if existing and existing["status"] == "ok":
                 return _result("exists", d, existing.get("writer"))
 
-        facts = facts_mod.build_facts(d, watchlist_loader(), settings, deps, days)
+        facts = facts_mod.build_facts(d, watchlist_loader(), settings, deps, days, now=now)
         text = writer(facts, settings)
         html = render_html(facts, text)
         errors = list(facts.get("errors", []))

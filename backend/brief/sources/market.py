@@ -2,11 +2,12 @@
 from __future__ import annotations
 
 import math
-from datetime import date
+from datetime import date, datetime
 from typing import Callable
 
 import pandas as pd
 
+from backend.brief.calendar import final_bar_day
 from backend.data_fetcher import fetch_macro_series
 
 # (key, ad, yahoo_sembolü, grup)
@@ -71,11 +72,14 @@ def quote_from_history(key: str, name: str, symbol: str, group: str,
 
 
 def market_quotes(d: date,
-                  fetch: Callable[[str], pd.DataFrame] = fetch_macro_series_3mo) -> list[dict]:
+                  fetch: Callable[[str], pd.DataFrame] = fetch_macro_series_3mo,
+                  now: datetime | None = None) -> list[dict]:
+    """`now`: üretim anı; küresel serilerde henüz kesinleşmemiş D çubuğu atılır (final_bar_day)."""
     out = []
     for key, name, symbol, group in MARKET_SYMBOLS:
+        cut = final_bar_day(d, now, is_bist=group != "global")
         try:
-            out.append(quote_from_history(key, name, symbol, group, fetch(symbol), d))
+            out.append(quote_from_history(key, name, symbol, group, fetch(symbol), cut))
         except Exception:
             out.append(_missing(key, name, symbol, group))
     return out

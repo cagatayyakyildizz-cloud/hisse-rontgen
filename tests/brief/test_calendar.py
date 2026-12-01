@@ -1,6 +1,6 @@
 from datetime import date, datetime, time
 
-from backend.brief.calendar import IST, news_window, parse_brief_time, skipped_days, target_day
+from backend.brief.calendar import IST, final_bar_day, news_window, parse_brief_time, skipped_days, target_day
 
 T = time(18, 30)
 DAYS = [date(2026, 11, 26), date(2026, 11, 27), date(2026, 11, 30), date(2026, 12, 1)]
@@ -57,3 +57,14 @@ def test_parse_brief_time():
     assert parse_brief_time("saçma") == time(18, 30)
     assert parse_brief_time("25:99") == time(18, 30)
     assert parse_brief_time("") == time(18, 30)
+
+
+def test_final_bar_day_drops_intraday_non_bist_bar_until_d_plus_1_0100():
+    d = date(2026, 12, 1)
+    assert final_bar_day(d, datetime(2026, 12, 1, 18, 31, tzinfo=IST), is_bist=False) == date(2026, 11, 30)
+    assert final_bar_day(d, datetime(2026, 12, 2, 0, 59, tzinfo=IST), is_bist=False) == date(2026, 11, 30)
+    assert final_bar_day(d, datetime(2026, 12, 2, 1, 0, tzinfo=IST), is_bist=False) == d
+    assert final_bar_day(d, datetime(2026, 12, 2, 2, 0, tzinfo=IST), is_bist=False) == d
+    assert final_bar_day(d, datetime(2026, 12, 1, 18, 31, tzinfo=IST), is_bist=True) == d
+    assert final_bar_day(d, datetime(2026, 12, 1, 23, 31), is_bist=False) == date(2026, 11, 30)  # naive = IST
+    assert final_bar_day(d, None, is_bist=False) == d

@@ -30,6 +30,14 @@ def test_runner_saves_ok_brief(fake_deps):
     assert not runner.lock_path().exists()
 
 
+def test_runner_passes_generation_time_to_facts(fake_deps):
+    _run(fake_deps)
+    facts = storage.get_brief("2026-12-01")["facts"]
+    q = {x["key"]: x for x in facts["market"]}
+    assert q["SPX"]["as_of"] == "2026-11-30" and q["XU100"]["as_of"] == "2026-12-01"
+    assert facts["generated_at"] == EVENING.isoformat(timespec="seconds")
+
+
 def test_runner_skips_existing_unless_forced(fake_deps):
     _run(fake_deps)
     assert _run(fake_deps)["status"] == "exists"
