@@ -115,6 +115,25 @@ def test_evds_bad_payload_gives_error():
     assert r["error"]
 
 
+def test_evds_error_redacts_api_key():
+    def get(*a, **k):
+        raise RuntimeError("bad SECRETKEY123")
+
+    r = evds_latest("SECRETKEY123", date(2026, 12, 1), get=get)
+    assert r["error"] and "SECRETKEY123" not in r["error"] and "***" in r["error"]
+
+
+def test_evds_skips_bad_rows_and_nonfinite_values():
+    key, name, code = EVDS_SERIES[0]
+    col = code.replace(".", "_")
+    rows = ["x", None, 5, {"Tarih": "28-11-2026", col: "40,5"},
+            {"Tarih": "30-11-2026", col: "nan"}, {"Tarih": "01-12-2026", col: "inf"}]
+    r = evds_latest("k", date(2026, 12, 1), get=lambda *a, **k: _Resp({"items": rows}))
+    assert r["items"][0]["value"] == 40.5 and r["items"][0]["as_of"] == "2026-11-28"
+    r = evds_latest("k", date(2026, 12, 1), get=lambda *a, **k: _Resp({"items": "yok"}))
+    assert r["items"] == [] and r["error"]
+
+
 def test_upcoming_ppk_window():
     assert "2026-12-10" in PPK_DATES_2026
     assert upcoming_ppk(date(2026, 12, 3)) == ["2026-12-10"]

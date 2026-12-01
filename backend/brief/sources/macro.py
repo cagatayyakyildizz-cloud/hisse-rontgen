@@ -1,6 +1,7 @@
 """Makro veriler: TCMB EVDS son değerleri ve PPK takvimi."""
 from __future__ import annotations
 
+import math
 from datetime import date, datetime, timedelta
 from typing import Callable
 
@@ -32,9 +33,10 @@ def _to_float(v) -> float | None:
     if v is None or v == "":
         return None
     try:
-        return float(str(v).replace(",", "."))
+        f = float(str(v).replace(",", "."))
     except ValueError:
         return None
+    return f if math.isfinite(f) else None
 
 
 def _parse_tarih(s) -> date | None:
@@ -57,9 +59,13 @@ def evds_latest(api_key: str | None, d: date, get: Callable = requests.get) -> d
             resp = get(url, headers={"key": api_key}, timeout=15)
             resp.raise_for_status()
             rows = resp.json()["items"]
+            if not isinstance(rows, list):
+                raise ValueError("beklenmeyen EVDS yanıtı")
             col = code.replace(".", "_")
             best: tuple[date, float] | None = None
             for row in rows:
+                if not isinstance(row, dict):
+                    continue
                 day, val = _parse_tarih(row.get("Tarih")), _to_float(row.get(col))
                 if day is None or val is None or day > d:
                     continue
@@ -72,7 +78,10 @@ def evds_latest(api_key: str | None, d: date, get: Callable = requests.get) -> d
                           "period": best[0].strftime("%d-%m-%Y"), "as_of": best[0].isoformat()})
         except Exception as e:  # ağ, HTTP, JSON, şema: brif durmaz
             errors.append(f"{name}: {type(e).__name__}: {e}")
-    return {"items": items, "error": "; ".join(errors) if errors else None}
+    error = "; ".join(errors) if errors else None
+    if error:
+        error = error.replace(api_key, "***")
+    return {"items": items, "error": error}
 
 
 def upcoming_ppk(d: date, days: int = 7) -> list[str]:
