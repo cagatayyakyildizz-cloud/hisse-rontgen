@@ -19,11 +19,19 @@ def disc(index=1, at="2026-12-01T10:00:00", subject="Konu", summary="Ozet", comp
     )
 
 
-def fake_kap(discs=(), fail=None, error=None, calls=None):
+def fake_kap(discs=(), fail=None, error=None, calls=None, igs=None, igs_error=None):
     """fail: {ticker} -> KapError; error: exception instance to raise for every ticker."""
     fail = fail or set()
 
+    class _Http:
+        def get(self, url):
+            if igs_error is not None:
+                raise igs_error
+            return igs or []
+
     class _Fake:
+        _http = _Http()
+
         def __enter__(self):
             return self
 
@@ -110,3 +118,21 @@ def test_kap_client_construction_failure_is_error_not_raise():
         raise RuntimeError("no net")
     items, errs = run(["THYAO"], bad)
     assert items == [] and errs
+
+
+OID = "4028e4a140f2ed720140f376bebb01a7"
+
+
+def test_kap_resolves_ticker_to_oid_via_igs_and_falls_back():
+    calls = []
+    igs = [{"stockCode": "AAA, THYAO", "mkkMemberOid": OID}, {"stockCode": "", "mkkMemberOid": "x"}]
+    items, errs = run(["THYAO", "YOKLISTE"], fake_kap([disc(index=1)], calls=calls, igs=igs))
+    assert [c[0] for c in calls] == [OID, "YOKLISTE"] and errs == []
+    assert items[0]["symbols"] == ["THYAO"]
+
+
+def test_kap_igs_failure_falls_back_to_tickers_and_records_error():
+    calls = []
+    items, errs = run(["THYAO"], fake_kap([disc(index=1)], calls=calls, igs_error=KapError("down")))
+    assert calls[0][0] == "THYAO" and len(items) == 1
+    assert len(errs) == 1 and "IGS" in errs[0]

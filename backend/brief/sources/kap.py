@@ -13,6 +13,8 @@ IST = ZoneInfo("Europe/Istanbul")
 SUMMARY_MAX = 500
 PAUSE_SECONDS = 0.5
 BLOCKED_MSG = "KAP erişimi engellendi (403/503) — ev ağından çalıştırıldığından emin olun."
+# kap-client 1.2 BIST şirketlerinin bulunduğu "IGS" üye türünü taramıyor; listeyi kendimiz çekeriz.
+IGS_URL = "https://www.kap.org.tr/tr/api/company/items/IGS/A"
 _BLOCKED_RE = re.compile(r"HTTP (403|503)\b")
 
 
@@ -44,6 +46,20 @@ def _error_message(ticker: str, exc: Exception) -> str:
     return f"KAP {ticker}: {type(exc).__name__}: {str(exc)[:120]}"
 
 
+def _igs_oids(kap) -> dict[str, str]:
+    """{BIST kodu -> mkkMemberOid}. fetch_disclosures 32 haneli OID'yi doğrudan kabul eder."""
+    out: dict[str, str] = {}
+    for row in kap._http.get(IGS_URL):
+        oid = row.get("mkkMemberOid")
+        if not oid:
+            continue
+        for code in str(row.get("stockCode") or "").split(","):
+            code = code.strip().upper()
+            if code:
+                out.setdefault(code, oid)
+    return out
+
+
 def fetch_kap(
     tickers: list[str],
     start: datetime,
@@ -57,11 +73,16 @@ def fetch_kap(
     start, end = _to_ist(start), _to_ist(end)
     try:
         with client_factory() as kap:
+            try:
+                oids = _igs_oids(kap)
+            except Exception as exc:  # noqa: BLE001 - kod çözümü olmadan ticker ile denenir
+                oids = {}
+                errors.append(_error_message("IGS listesi", exc))
             for i, ticker in enumerate(tickers):
                 if i:
                     sleep(PAUSE_SECONDS)
                 try:
-                    discs = kap.fetch_disclosures(ticker, start.date(), end.date())
+                    discs = kap.fetch_disclosures(oids.get(ticker.upper(), ticker), start.date(), end.date())
                 except EmptyResponseError:
                     continue
                 except Exception as exc:  # noqa: BLE001 - adaptör hatası brifi durdurmaz
