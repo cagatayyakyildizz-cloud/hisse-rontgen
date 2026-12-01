@@ -916,7 +916,7 @@
   // --- Gunluk Brif ---
   const BRIEF_POLL_MS = 5000;
   const BRIEF_DAYS = ["Paz", "Pzt", "Sal", "Çar", "Per", "Cum", "Cmt"];
-  const briefState = { items: [], current: null, timer: null, running: false };
+  const briefState = { items: [], current: null, timer: null, running: false, pollErrors: 0 };
 
   function briefDateLabel(iso) {
     const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
@@ -1017,15 +1017,20 @@
     } else {
       openBrief(briefState.current);
     }
+    const wasRunning = briefState.running;
     try {
       const st = await fetchJson("/api/briefs/status");
+      briefState.running = !!st.running;
       if (st.running) {
-        briefState.running = true;
         setBriefStatus("Brif hazırlanıyor…");
-        updateBriefButtons();
         startBriefPolling();
+      } else if (wasRunning) {
+        setBriefStatus(briefResultText(st.last_result));
       }
-    } catch (_) { /* durum bilgisi zorunlu degil */ }
+    } catch (_) {
+      briefState.running = false;
+    }
+    updateBriefButtons();
   }
 
   function stopBriefPolling() {
@@ -1044,6 +1049,7 @@
     if ($("briefView").classList.contains("hidden")) return;
     try {
       const st = await fetchJson("/api/briefs/status");
+      briefState.pollErrors = 0;
       if ($("briefView").classList.contains("hidden")) return;
       if (st.running) {
         startBriefPolling();
@@ -1056,6 +1062,12 @@
         openBrief((st.last_result && st.last_result.date) || items[0].date);
       }
     } catch (err) {
+      briefState.pollErrors += 1;
+      if (briefState.pollErrors <= 2) {
+        startBriefPolling();
+        return;
+      }
+      briefState.pollErrors = 0;
       briefState.running = false;
       setBriefStatus(err.message || String(err));
       updateBriefButtons();
