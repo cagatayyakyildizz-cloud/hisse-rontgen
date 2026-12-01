@@ -128,6 +128,28 @@ def test_no_key_uses_rules():
     ("5milyar TL", [5.0]),
     ("1,8x hacim ve 3mn lot", [1.8, 3.0]),
     ("2026'da EMA20 ve 3Ç26", []),
+    # Re-review: harfe bitişik sayılar varsayılan olarak denetlenir.
+    ("Hedef 999USD", [999.0]),
+    ("999K", [999.0]),
+    ("5bn", [5.0]),
+    ("999lot", [999.0]),
+    ("1980puan", [1980.0]),
+    ("TL999", [999.0]),
+    ("USD999", [999.0]),
+    ("_999_", [999.0]),
+    # Re-review: yıl yalnızca açık yıl bağlamıyla atlanır; işaretli sayı yıl değildir.
+    ("Hedef 2050", [2050.0]),
+    ("ons altin 2050 dolar", [2050.0]),
+    ("2000 USD", [2000.0]),
+    ("-1950", [-1950.0]),
+    # Re-review: endeks adına nokta/virgülle devam eden sayı endeks adı değildir.
+    ("BIST 100.000 puani asti", [100000.0]),
+    ("BIST 30.000", [30000.0]),
+    ("S&P 500,5", [500.5]),
+    # Atlanmaya devam edenler.
+    ("EMA20, SMA200'ün ve RSI14 üstünde; XU100 ve 3Ç26", []),
+    ("2026'da, 2026’de, 2026 yılında, 2025 yılı ve 2027 yılına", []),
+    ("BIST 100 endeksi ve BIST 100'de", []),
 ])
 def test_numbers_in_cases(text, expected):
     assert numbers_in(text) == expected
@@ -164,6 +186,7 @@ def test_verify_paragraph_rounding_and_tolerance():
     assert verify_paragraph("Değişim %0", [0.26])
     assert not verify_paragraph("Değişim %0,5", [0.26])
     assert verify_paragraph("Rakam yok, yalnızca yorum.", [])
+    assert not verify_paragraph("BIST 100.000 puanı aştı", [0.26])
 
 
 # --- write_ai -----------------------------------------------------------------------------------

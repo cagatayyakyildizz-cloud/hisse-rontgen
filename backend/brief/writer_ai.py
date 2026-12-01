@@ -39,13 +39,16 @@ TEXT_NUMBER_KEYS = {"name", "text", "stage_label", "tms29_note"}
 
 # Endeks adlarındaki sayılar: yalnızca bilinen tam çiftler.
 _INDEX_NAME = re.compile(r"\b(?:BIST\s?(?:30|50|100)|S&P\s?500|FTSE\s?100|Nasdaq\s?100|Nikkei\s?225"
-                         r"|XU(?:030|050|100))(?!\d)", re.IGNORECASE)
+                         r"|XU(?:030|050|100))(?![.,]?\d)", re.IGNORECASE)
 _DATE = re.compile(r"\b\d{1,2}[./]\d{1,2}[./]\d{4}\b|\b\d{4}-\d{2}-\d{2}\b")
-# Bitişik birim ekleri ("999TL", "5milyar", "1,8x") sayıyı denetimden kaçırmaz.
-_ATTACHED_UNIT = r"(?i:TL|bin|milyon|milyar|mn|mlr|x)"
-_NUMBER = re.compile(r"(?<!\w)([-−+]?)(%?)(\d(?:[\d.,]*\d)?)(?=" + _ATTACHED_UNIT + r"|(?!\w))")
-# Bu birimlerle/öneklerle yazılan 4 haneli sayı yıl sayılmaz ("Hedef 2000 TL", "%1950").
-_YEAR_UNIT_AFTER = re.compile(r"\s*(?:TL|₺|\$|puan|lot|bin|milyon|milyar|mn|mlr|x)", re.IGNORECASE)
+# Harfe bitişik sayılar varsayılan olarak denetlenir ("999TL", "USD999", "5bn"). Yalnızca bilinen
+# gösterge/endeks belirteçleri (EMA20, XU100) ve çeyrek biçimi (3Ç26) atlanır.
+_INDICATOR_TOKEN = re.compile(r"(?<!\w)(?:EMA|SMA|RSI|MACD|ATR|ADX|ROC|OBV|AVWAP|VWAP|BIST|XU)\d+(?![.,]?\d|\w)",
+                              re.IGNORECASE)
+_QUARTER = re.compile(r"\b\d[ÇçQq]\d{2}\b")
+_NUMBER = re.compile(r"(?:(?<![\w.,])([-−+]))?(%?)(\d(?:[\d.,]*\d)?)")
+# Yıl yalnızca açık yıl bağlamıyla atlanır: "2026'da", "2026’de", "2026 yılında".
+_YEAR_CONTEXT = re.compile(r"['’]|\s?yıl(?:ı|ında|ına|ından|ının|ın)?(?!\w)", re.IGNORECASE)
 _NUMBER_FORMATS = (
     (re.compile(r"\d+"), lambda s: s),
     (re.compile(r"\d+,\d+"), lambda s: s.replace(",", ".")),                         # 1,25
@@ -115,15 +118,15 @@ def _parse_number(s: str) -> float:
 
 
 def _is_year(m: re.Match, text: str) -> bool:
-    body = m.group(3)
-    if not (re.fullmatch(r"\d{4}", body) and 1900 <= int(body) <= 2100) or m.group(2):
+    sign, pct, body = m.groups()
+    if sign or pct or not (re.fullmatch(r"\d{4}", body) and 1900 <= int(body) <= 2100):
         return False
-    before = text[m.start() - 1] if m.start() else ""
-    return before not in ("$", "₺") and not _YEAR_UNIT_AFTER.match(text, m.end())
+    return bool(_YEAR_CONTEXT.match(text, m.end()))
 
 
 def numbers_in(text: str) -> list[float]:
     text = _DATE.sub(" ", _INDEX_NAME.sub(" ", text or ""))
+    text = _QUARTER.sub(" ", _INDICATOR_TOKEN.sub(" ", text))
     out: list[float] = []
     for m in _NUMBER.finditer(text):
         if _is_year(m, text):
