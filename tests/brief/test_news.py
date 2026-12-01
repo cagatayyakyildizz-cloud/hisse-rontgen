@@ -98,3 +98,30 @@ def test_fetch_news_with_fake_get():
     assert errs == [] and len(out["company"]) == 1
     assert out["company"][0]["symbols"] == ["THYAO.IS"]
     assert len(calls) == 1 + len(GENERAL_FEEDS)
+
+
+def _hostile_xml():
+    return b"""<?xml version="1.0"?><rss version="2.0"><channel><title>x</title>
+<item><title>A &amp;lt;b&amp;gt;x&amp;lt;/b&amp;gt; &lt;img src=x onerror=alert(1)&gt; hi</title>
+<link>https://e.com/1</link><pubDate>Tue, 01 Dec 2026 06:00:00 GMT</pubDate>
+<description>&amp;lt;script&amp;gt;alert(1)&amp;lt;/script&amp;gt; Okunur metin</description></item>
+</channel></rss>"""
+
+
+def test_hostile_title_and_summary_neutralised():
+    it = parse_feed(_hostile_xml(), "X", [])[0]
+    for field in ("title", "summary_untrusted"):
+        assert "<" not in it[field] and ">" not in it[field]
+    assert "hi" in it["title"] and it["title"].startswith("A x")
+    assert "Okunur metin" in it["summary_untrusted"]
+
+
+def test_invalid_feed_reports_error():
+    class Resp:
+        status_code = 200
+        content = b"<html><body>not a feed"
+        def raise_for_status(self):
+            pass
+    out, errs = fetch_news([], START, END, get=lambda *a, **k: Resp())
+    assert out == {"company": [], "general": []}
+    assert len(errs) == len(GENERAL_FEEDS) and all("FeedParseError" in e for e in errs)

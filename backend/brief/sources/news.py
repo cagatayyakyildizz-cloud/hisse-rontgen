@@ -73,9 +73,20 @@ def title_key(title: str) -> str:
     return t.strip()
 
 
+def _clean_text(raw: str) -> str:
+    """Güvenilmeyen metin: kararlı hale gelene dek unescape + etiket sök, kalan < > at."""
+    text = raw or ""
+    for _ in range(5):
+        new = _TAG_RE.sub(" ", html.unescape(text))
+        if new == text:
+            break
+        text = new
+    text = text.replace("<", " ").replace(">", " ")
+    return re.sub(r"\s+", " ", text).strip()
+
+
 def _clean_summary(raw: str) -> str:
-    text = html.unescape(_TAG_RE.sub(" ", raw or ""))
-    return re.sub(r"\s+", " ", text).strip()[:SUMMARY_MAX]
+    return _clean_text(raw)[:SUMMARY_MAX]
 
 
 def _published(entry) -> str | None:
@@ -86,11 +97,18 @@ def _published(entry) -> str | None:
     return dt.astimezone(IST).isoformat()
 
 
+class FeedParseError(Exception):
+    """200 döndü ama içerik geçerli bir akış değil."""
+
+
 def parse_feed(xml: bytes | str, source: str, symbols: list[str]) -> list[dict]:
-    feed = feedparser.parse(xml)
+    return _items_from(feedparser.parse(xml), source, symbols)
+
+
+def _items_from(feed, source: str, symbols: list[str]) -> list[dict]:
     items: list[dict] = []
     for e in feed.entries:
-        title = html.unescape((e.get("title") or "").strip())
+        title = _clean_text(e.get("title") or "")
         if not title:
             continue
         url = e.get("link") or ""
@@ -162,7 +180,10 @@ def group_duplicates(items: list[dict]) -> list[dict]:
 def _fetch(get: Callable, url: str, source: str, symbols: list[str]) -> list[dict]:
     resp = get(url, timeout=TIMEOUT, headers=HEADERS)
     resp.raise_for_status()
-    return parse_feed(resp.content, source, symbols)
+    feed = feedparser.parse(resp.content)
+    if feed.bozo and not feed.entries:
+        raise FeedParseError(source)
+    return _items_from(feed, source, symbols)
 
 
 def fetch_news(
